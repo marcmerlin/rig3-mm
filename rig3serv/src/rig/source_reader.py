@@ -87,7 +87,7 @@ class SourceBlogReader(SourceReaderBase):
     Source reader for rig3 blog entries (both directory and file entries).
     """
 
-    DIR_PATTERN = re.compile(r"^(\d{4}[-]?\d{2}(?:[-]?\d{2})?)[ _-] *(?P<name>.*) *$")
+    DIR_PATTERN = re.compile(r"^((\d{4}[-]?\d{2}(?:[-]?\d{2})?)[ _-] *(?P<name>.*) *$|.*_$|\d{4}$)")
     DIR_VALID_FILES = re.compile(r"\.(?:izu|jpe?g|html)$")
     FILE_PATTERN = re.compile(r"^(\d{4}[-]?\d{2}(?:[-]?\d{2})?)[ _-] *(?P<name>.*) *\.(?P<ext>izu|html)$")
 
@@ -201,6 +201,7 @@ class SourceDirReader(SourceReaderBase):
     """
 
     DIR_PATTERN = re.compile(r"^(\d{4}[-]?\d{2}(?:[-]?\d{2})?)[ _-] *(?P<name>.*) *$")
+    #DIR_PATTERN = re.compile(r"^(\d{4}\d{2}(?:\d{2})?)[ _-] *(?P<name>.*) *$")
     VALID_FILES = re.compile(r"\.(?:izu|jpe?g|html)$")
 
     def __init__(self, log, site_settings, source_settings, path):
@@ -231,6 +232,7 @@ class SourceDirReader(SourceReaderBase):
 
         Returns a list of SourceItem.
         """
+        #print "%s | %s | %s | %s" % (os.path.realpath(self.GetPath()), os.path.realpath(dest_dir), self.VALID_FILES, self.DIR_PATTERN)
         tree = DirParser(self._log).Parse(os.path.realpath(self.GetPath()),
                                           os.path.realpath(dest_dir),
                                           file_pattern=self.VALID_FILES,
@@ -238,6 +240,7 @@ class SourceDirReader(SourceReaderBase):
 
         items = []
         for source_dir, dest_dir, all_files in tree.TraverseDirs():
+	    #print "%s/%s/%s" % (source_dir, dest_dir, all_files)
             if all_files:
                 # Only process directories that have at least one file of interest
                 self._log.Debug("[%s] Process '%s' to '%s'",
@@ -310,6 +313,7 @@ class SourceFileReader(SourceReaderBase):
     """
 
     FILE_PATTERN = re.compile(r"^(\d{4}[-]?\d{2}(?:[-]?\d{2})?)[ _-] *(?P<name>.*) *\.(?P<ext>izu|html)$")
+    #FILE_PATTERN = re.compile(r"^.*(?P<name>.*) *\.(?P<ext>izu|html)$")
 
     def __init__(self, log, site_settings, source_settings, path):
         """

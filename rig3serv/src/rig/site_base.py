@@ -64,14 +64,16 @@ class SiteItem(Hashable):
     - permalink: (string) The permalink URL relative from the base site.
     - source_item (SourceItem)
     """
-    def __init__(self, source_item, date, title, permalink, content_gen, categories=None):
+    def __init__(self, source_item, date, title, permalink, permalink_direct, content_gen, categories=None):
         super(SiteItem, self).__init__()
         self.source_item = source_item
         self.date = date
         self.title = title
         self.content_gen = content_gen
         self.categories = categories or []
+	# Looks like this 2012-10.html#Petersen-Automotive-Museum
         self.permalink = permalink
+        self.permalink_direct = permalink_direct
 
     def __eq__(self, rhs):
         """

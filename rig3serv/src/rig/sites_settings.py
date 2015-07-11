@@ -27,8 +27,10 @@ import ConfigParser
 from rig.settings_base import SettingsBase
 from rig.source_item import SourceSettings
 from rig.source_reader import SourceDirReader, SourceFileReader, SourceBlogReader
-from rig.site_base import DEFAULT_THEME
+#from rig.site_base import DEFAULT_THEME
+DEFAULT_THEME = "magic"
 from rig.hashable import Hashable
+
 
 _CAT_FILTER_SEP = re.compile("[, \t\f]")
 
@@ -255,10 +257,10 @@ class SiteSettings(object):
                  img_pattern=None,
                  dup_on_realpath=False,
                  youtube_html="""<object width="%(sx)s" height="%(sy)s">
-<param name="movie" value="http://www.youtube-nocookie.com/v/%(id)s&hl=en&fs=1&rel=0&color1=0x234900&color2=0x4e9e00"></param>
+<param name="movie" value="http://www.youtube.com/v/%(id)s&hl=en&fs=1&rel=0"></param>
 <param name="allowFullScreen" value="true"></param>
 <param name="allowscriptaccess" value="always"></param>
-<embed src="http://www.youtube-nocookie.com/v/%(id)s&hl=en&fs=1&rel=0&color1=0x234900&color2=0x4e9e00" type="application/x-shockwave-flash" allowscriptaccess="always" allowfullscreen="true" width="%(sx)s" height="%(sy)s"></embed>
+<embed src="http://www.youtube.com/v/%(id)s&hl=en&fs=1&rel=0" type="application/x-shockwave-flash" allowscriptaccess="always" allowfullscreen="true" width="%(sx)s" height="%(sy)s"></embed>
 </object>""",
                  youtube_sx="640",
                  youtube_sy="385",

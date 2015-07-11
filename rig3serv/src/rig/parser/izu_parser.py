@@ -457,6 +457,7 @@ class IzuParser(object):
         line = self._FormatCenter(state, line)
         line = self._FormatLinks(state, line)
         line = self._FormatLists(state, line)
+	line = self._FormatHtml(line)
 
         # --- cleanup
         line = self._RemoveEscapes(line)
@@ -531,6 +532,15 @@ class IzuParser(object):
         except Exception:
             pass
 
+        return line
+
+    def _FormatHtml(self, line):
+        """
+	Allow inserting html tags as [html:tag] (< and > are added, so you'd
+	want [html:/p] for </p>
+        """
+
+	line = re.sub(r'\[html:(.+?)\]', r"<\1>", line)
         return line
 
     def _FormatBoldItalicHtmlEmpty(self, line):
@@ -776,12 +786,13 @@ class IzuParser(object):
         # and must not be prefixed by [] or |
         # (all these exceptions to prevent processing twice links in the form <a href="http...">http...</a>
         line = self._RE_LINK_UNFORMATTED.sub(r'\1<a href="\2">\2</a>\3', line)
+
         return line
 
     _RE_LINK_NAMED_IMG   = re.compile(r'(?<!\[)\[([^\|\[\]]+)\|((?:https?://|/)[^\] "<>]+\.(?:gif|jpe?g|png|svg))\]')
     _RE_LINK_UNNAMED_IMG = re.compile(r'(?<!\[)\[((?:https?://|/)[^\]" <>]+\.(?:gif|jpe?g|png|svg))\]')
-    _RE_LINK_NAMED_URL   = re.compile(r'(?<!\[)\[([^\|\[\]]+)\|((?:https?://|ftp://|#|/)[^ "<>]+?)\]')
-    _RE_LINK_UNNAMED_URL = re.compile(r'(?<!\[)\[((?:https?://|ftp://|#)[^ "<>]+?)\]')
+    _RE_LINK_NAMED_URL   = re.compile(r'(?<!\[)\[([^\|\[\]]+)\|((?:https?://|ftp://|#|/)[^ <>]+?)\]')
+    _RE_LINK_UNNAMED_URL = re.compile(r'(?<!\[)\[((?:https?://|ftp://|#)[^ <>]+?)\]')
     _RE_LINK_UNFORMATTED = re.compile(r'(^|[^\[]\]|[^"\[\]\|>])((?:https?://|ftp://)[^ "<>]+)($|[^"\]])')
     _RE_RIGLINK = re.compile(r'(?<!\[)\[([^\|\[\]]+)\|riglink:([^ "<>]+?)\]')
 
@@ -854,8 +865,13 @@ class IzuParser(object):
                 filename = os.path.basename(choice)
                 result = self._ExternalGenRigUrl(rel_file, abs_dir, choice, title, is_link, size, caption)
                 if not result:
-                    result = self._InternalGenRigUrl(subdir, filename, title, is_link, size, caption)
-        return result
+                    #result = self._InternalGenRigUrl(choice, title, is_link, size, caption)
+		    result = self._InternalGenRigUrl(subdir, filename, title, is_link, size, caption)
+        # Don't center if there is no picture:
+        if result.find("<img ") != -1:
+            return "<p align=center>\n" + result + "\n</p>"
+        else:
+            return result
 
     def _ExternalGenRigUrl(self, rel_file, abs_dir, filename, title, is_link, size, caption):
         """
@@ -909,7 +925,7 @@ class IzuParser(object):
             sys.exit(2)
 
         result = output
-        if output.find("<img ") == -1:
+        if output.find("<a href") == -1 and output.find("<img ") == -1:
             # result must be an URL. Wrap in <img> tag.
             result = '<img '
             if title:
@@ -919,9 +935,9 @@ class IzuParser(object):
         if caption and output.find("<tt>") == -1:
             result += "<br/><tt>%(caption)s</tt>"
 
-        result %= { "output": output,
-                    "title": title,
-                    "caption": caption }
+#        result %= { "output": output,
+#                    "title": title,
+#                    "caption": caption }
         return result
 
 

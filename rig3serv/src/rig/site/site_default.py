@@ -44,11 +44,12 @@ from rig.hash_store import HashStore
 
 #------------------------
 class ContentEntry(object):
-    def __init__(self, content, title, date, permalink):
+    def __init__(self, content, title, date, permalink, permalink_direct=False): # FIXME
         self.content = content
         self.title = title
         self.date = date
         self.permalink = permalink
+        self.permalink_direct = permalink_direct
 
     def __repr__(self):
         return "<%s: title %s, date %s, link %s, content %s>" % (
@@ -191,6 +192,15 @@ class SiteDefault(SiteBase):
                                 all_categories=categories,
                                 items=items,
                                 month_pages=month_pages)
+        self._GenerateIndexPage(path="",
+                                rel_base="",
+                                curr_category=None,
+                                all_categories=categories,
+                                items=items,
+                                month_pages=month_pages,
+				max_num_pages=1,
+				base_filename="allposts", 
+				item_page_override=999)
         self._GenerateAtomFeed (path="",
                                 rel_base="",
                                 curr_category=None,
@@ -203,6 +213,7 @@ class SiteDefault(SiteBase):
                                 all_categories=categories,
                                 items=items,
                                 month_pages=month_pages)
+
 
         # Only generate per-category months pages if we have more than one category
         if categories:
@@ -218,7 +229,24 @@ class SiteDefault(SiteBase):
                                         all_categories=categories,
                                         items=items,
                                         month_pages=month_pages)
-                self._GenerateAtomFeed (path=[ "cat", c ],
+                self._GenerateIndexPage(path=[ "cat", c ],
+                                        rel_base="../../",
+                                        curr_category=c,
+                                        all_categories=categories,
+                                        items=items,
+                                        month_pages=month_pages,
+					max_num_pages=1, 
+					base_filename="allposts", 
+					item_page_override=9999)
+                self._GenerateIndexPage(path=[ "cat", c ],
+                                        rel_base="../../",
+                                        curr_category=c,
+                                        all_categories=categories,
+                                        items=items,
+                                        month_pages=month_pages,
+					max_num_pages=1, 
+					base_filename="links")
+		self._GenerateAtomFeed (path=[ "cat", c ],
                                         rel_base="../../",
                                         curr_category=c,
                                         all_categories=categories,
@@ -236,7 +264,8 @@ class SiteDefault(SiteBase):
     def _GenerateIndexPage(self, path, rel_base,
                                 curr_category, all_categories,
                                 items, month_pages,
-                                base_filename="index"):
+                                max_num_pages=None, 
+				base_filename="index", item_page_override=0):
         """
         Generates most-recent pages with items that match the curr_category.
 
@@ -253,8 +282,10 @@ class SiteDefault(SiteBase):
         - month_pages: list(MonthPageItem(url, date)) for each month page generated for the
             same entries. Can be an empty list but not None. MUST be sorted in
             decreasing date order.
-        - base_filename: If you want to generate something else than indexNN.html files.
+	- base_filename: If you want to generate something else than indexNN.html files (like allposts.html)
+	- item_page_override: force X items per page (override self._settings.num_item_page)
         """
+
         base_url = "/".join(path)
         if base_url:
             base_url += "/"
@@ -266,10 +297,22 @@ class SiteDefault(SiteBase):
         # filter relevant items (or all of them if there's no curr_category)
         if curr_category is None:
             # index_exclude indicates which categories to exclude for the "all index"
-            use_categories = self._site_settings.index_exclude.Filter(all_categories)
+	    if self._site_settings.dest_dir == 'blog':
+		#print ">>>>>>>>>>>>>>>>>>>>>>>>>>> First had categories %s" % (str(all_categories))
+		#all_categories = [ 'cars','clubbing','diving','exercising','flying','hiking','public','rc','snow','trips','solar','linux','linuxha' ]
+                use_categories = self._site_settings.index_exclude.Filter(all_categories)
+		print ">>>>>>>>>>>>>>>>>>>>>>>>>>> Got categories %s from %s" % (str(use_categories), str(all_categories))
+		#use_categories = [ 'cars','clubbing','diving','exercising','flying','hiking','public','rc','snow','trips','solar','linux','linuxha' ]
+		#sys.exit(0)
+	    else:
+                use_categories = self._site_settings.index_exclude.Filter(all_categories)
         else:
             # we want only the specified category
             use_categories = [ curr_category ]
+	    if curr_category in ('osa', 'oshkosh', 'paris', 'italy2011', 'japan2013', 'france2013', 'indonesia2013', 'japan2014', 'indonesia2014', 'taiwan2014', 'nz2015', 'japan2015', 'costarica2015'):
+		item_page_override = 30
+	    if curr_category in ('bm'):
+		item_page_override = 1
 
         relevant_items = []
         for i in items:
@@ -286,7 +329,7 @@ class SiteDefault(SiteBase):
             # sort by increasing date (thus reverse the name "decreasing date" order)
             relevant_items.sort(lambda x, y: cmp(x.date, y.date))
 
-        num_item_page = self._site_settings.num_item_page
+        num_item_page = item_page_override or int(self._site_settings.num_item_page)
         assert isinstance(num_item_page, (int, long))
         if num_item_page < 1:
             num_item_page = DEFAULT_ITEMS_PER_PAGE
@@ -323,7 +366,12 @@ class SiteDefault(SiteBase):
             for j in relevant_items:
                 # SiteItem.content_gen is a lambda that generates the content
                 content = j.content_gen(SiteDefault._TEMPLATE_HTML_ENTRY, keywords)
-                entry = ContentEntry(content, j.title, j.date, j.permalink)
+		if base_filename == "links":
+		    # Play a trick where we feed the direct permalink as the only link to display
+		    # in the case of generating the magic index only page.
+		    entry = ContentEntry(content, j.title, j.date, j.permalink_direct) # FIXME
+		else:
+		    entry = ContentEntry(content, j.title, j.date, j.permalink, j.permalink_direct) # FIXME
                 all_entries.append(entry)
 
                 entry_month = self._GetMonth(j.date)
@@ -335,6 +383,10 @@ class SiteDefault(SiteBase):
                 if is_first_page:
                     entries.append(entry)
                     older_date = (older_date is None) and j.date or max(older_date, j.date)
+
+	# This is a special page that only contains links to posts
+	if base_filename == "links":
+            entries = []
 
         filename = "%s.html" % base_filename
         keywords["all_entries"] = all_entries
@@ -418,7 +470,7 @@ class SiteDefault(SiteBase):
             keywords["content"] = content
             # Then generate the <entry> for the post
             content = i.content_gen(SiteDefault._TEMPLATE_ATOM_ENTRY, keywords)
-            entry = ContentEntry(content, i.title, i.date, i.permalink)
+	    entry = ContentEntry(content, i.title, i.date, i.permalink, i.permalink_direct) # FIXME
             entries.append(entry)
             older_date = (older_date is None) and i.date or max(older_date, i.date)
 
@@ -516,8 +568,10 @@ class SiteDefault(SiteBase):
                 # top level when curr_category is null.
                 continue
 
+	    # html_entry contains raw permalink_url which we want
             content = i.content_gen(SiteDefault._TEMPLATE_HTML_ENTRY, keywords)
-            entry = ContentEntry(content, i.title, i.date, i.permalink)
+	    # i is SiteItem
+	    entry = ContentEntry(content, i.title, i.date, i.permalink, i.permalink_direct) # FIXME
             keywords["entry"] = entry
             keywords["last_content_ts"] = None
 
@@ -634,7 +688,7 @@ class SiteDefault(SiteBase):
             for j in by_months[month_key]:
                 # SiteItem.content_gen is a lambda that generates the content
                 content = j.content_gen(SiteDefault._TEMPLATE_HTML_ENTRY, keywords)
-                entry = ContentEntry(content, j.title, j.date, j.permalink)
+                entry = ContentEntry(content, j.title, j.date, j.permalink, j.permalink_direct) # FIXME
                 entries.append(entry)
                 all_entries.append(entry)
                 older_date = (older_date is None) and j.date or max(older_date, j.date)
@@ -762,6 +816,7 @@ class SiteDefault(SiteBase):
                            self._site_settings.public_name,
                            izu_file)
 
+
             p = IzuParser(self._log,
                               keywords["rig_base"],
                               keywords["img_gen_script"])
@@ -773,6 +828,10 @@ class SiteDefault(SiteBase):
                         keywords["curr_album"] = urllib.quote(rel_dir.rel_curr)
                     template = Template(self._log, source=v)
                     sections[k] = template.Generate(keywords)
+		    # munge HTML for public blog if it contains a private picture link
+		    if self._site_settings.dest_dir == 'blog':
+			sections[k] = re.sub('="?/myblog/[^>]*', '=', sections[k]);
+			sections[k] = re.sub('="?/PrivPix[^ >]*', '=', sections[k]);
                 elif k == "images":
                     if may_have_images:
                         keywords["curr_album"] = urllib.quote(rel_dir.rel_curr)
@@ -793,6 +852,12 @@ class SiteDefault(SiteBase):
         else:
             self._log.Debug("No content for source %s", source_item)
             return None, None
+
+        if sections.has_key("html"):
+	    if self._site_settings.dest_dir == 'blog':
+		# munge HTML for public blog if it contains a private picture link
+		sections["html"] = re.sub('="?/myblog/[^>]*', '=', sections["html"]);
+		sections["html"] = re.sub('="?/PrivPix[^ >]*', '=', sections["html"]);
 
         return sections, tags
 
@@ -829,7 +894,7 @@ class SiteDefault(SiteBase):
         keywords["anchorlink_name"] = anchorlink_name
         # the last segment of the permalink
         permalink_url = self._SinglePermalink(date, title)
-        keywords["permalink_url"] = permalink_url
+        keywords["permalink_url"] = permalink_url # FIXME
         keywords["rel_permalink_url"] = permalink_url
         keywords["abs_permalink_url"] = permalink_url
         keywords["_cache_key"] = self._cache.GetKey(keywords)
@@ -838,6 +903,7 @@ class SiteDefault(SiteBase):
                         date,
                         title,
                         anchorlink_url,
+			permalink_url,
                         categories=cats,
                         content_gen=lambda template, extra=None: \
                             self.__GenItem_GenContent(template, keywords, img_params, extra))
@@ -927,6 +993,10 @@ class SiteDefault(SiteBase):
                            source_dir.rel_curr)
             return None
 
+	if rig_base == "DISABLED":
+            self._log.Info("rig_base disabled, no images generated for %s", source_dir.rel_curr)
+            return None
+
         img_pattern = None
         if keywords:
             img_pattern = keywords.get("img_pattern")
@@ -990,7 +1060,7 @@ class SiteDefault(SiteBase):
                 # from 300 to 800px depending on the number of images.
                 size = 400
                 if num_excellent > 2:
-                    size = max(300, 800 / num_excellent)
+                    size = 512
                 keys = images.keys()
                 keys.sort()
                 links = []
@@ -1033,7 +1103,7 @@ class SiteDefault(SiteBase):
                     links.append(self._GetRigLink(keywords, source_dir, entry["top_name"], -1))
             series.append(links)
 
-        elif num_images:
+	else:
             # There are some images but none is considered good enough for the
             # auto-preview. Just generate a link on the album.
             #
@@ -1145,6 +1215,38 @@ class SiteDefault(SiteBase):
 
         This method is extracted so that it can be mocked in unit tests.
         """
+
+	# munge links for public and private blogs
+	data = re.sub('../../media/', '/rigmedia/', data)
+	# rewrite all cat URLS to /perso, even in the private blog, except for
+	# a private only category not available under /perso (google in this case)
+	#data = re.sub('../../cat/(?!google)', '/perso/', data)
+	#data = re.sub('href="cat/(?!google)', 'href="/perso/', data)
+	data = re.sub('../../cat/', '/perso/', data)
+	data = re.sub('href="cat/', 'href="/perso/', data)
+
+	if self._site_settings.dest_dir == 'blog':
+	    # public blog gets hidden links
+	    data = re.sub(r'\| <a href="/perso/osa/">Osa</a> ', '', data)
+	    data = re.sub(r'\| <a href="/perso/google/">Google</a> ', '', data)
+	    data = re.sub(r'\| <a href="/perso/family/">Family</a> ', '', data)
+	    # munge links for public blog
+	    data = re.sub('../../">All', '/perso/blog/">All', data)
+
+	# Hide these links everywhere, they're spammy.
+	data = re.sub(r'\| <a href="/perso/oshkosh/">Oshkosh</a> ', '', data)
+	data = re.sub(r'\| <a href="/perso/paris/">Paris</a> ', '', data)
+	data = re.sub(r'\| <a href="/perso/italy2011/">Italy2011</a> ', '', data)
+	data = re.sub(r'\| <a href="/perso/japan2013/">Japan2013</a> ', '', data)
+	data = re.sub(r'\| <a href="/perso/france2013/">France2013</a> ', '', data)
+	data = re.sub(r'\| <a href="/perso/indonesia2013/">Indonesia2013</a> ', '', data)
+	data = re.sub(r'\| <a href="/perso/japan2014/">Japan2014</a> ', '', data)
+	data = re.sub(r'\| <a href="/perso/indonesia2014/">Indonesia2014</a> ', '', data)
+	data = re.sub(r'\| <a href="/perso/taiwan2014/">Taiwan2014</a> ', '', data)
+	data = re.sub(r'\| <a href="/perso/nz2015/">Nz2015</a> ', '', data)
+	data = re.sub(r'\| <a href="/perso/japan2015/">Japan2015</a> ', '', data)
+	data = re.sub(r'\| <a href="/perso/costarica2015/">Costarica2015</a> ', '', data)
+
         dest_file = os.path.join(dest_dir, leafname)
         if self._dry_run:
             self._log.Info("[%s] (Dry-Run) Would write %s",
@@ -1203,6 +1305,7 @@ class SiteDefault(SiteBase):
         - a tuple (datetime, title)
         - or (None, original title)
         """
+	print "Processing file/dir "+title
         dt = None
         ti = title
 
