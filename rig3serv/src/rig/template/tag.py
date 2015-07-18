@@ -226,6 +226,7 @@ class TagInsert(Tag):
     def Generate(self, log, tag_node, context):
         filename = eval(tag_node.Parameters(), dict(context))
 
+        print "filename: %s in dir %s" % (filename, os.getcwd())
         if not not filename:
             template_file = None
 
