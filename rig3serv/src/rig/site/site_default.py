@@ -30,6 +30,7 @@ import cgi
 import zlib
 import time
 import urllib
+import sys
 from datetime import date, datetime
 
 from rig.parser.izu_parser import IzuParser
@@ -216,8 +217,32 @@ class SiteDefault(SiteBase):
 
 
         # Only generate per-category months pages if we have more than one category
-        if categories:
+        # Do not generate categories for myblog since they all get redirected to blog
+        if categories and self._site_settings.dest_dir == 'blog':
             for c in categories:
+                # Get a list of items for this category and skip page generation
+                # if no new posts.
+                # Unfortunately the main blog is still always generated, but we can skip
+                # categories. 
+                # TODO: smart way not to re-generate month pages if they did not change.
+                relevant_items = []
+                for i in items:
+                    if i.categories:
+                        for cat in i.categories:
+                            if cat == c:
+                                relevant_items.append(i)
+                                break
+
+                cat_hash_key = self._cache.GetKey([ relevant_items ])
+                if self._hash_store.Contains(cat_hash_key):
+                    if self._force:
+                        self._log.Info("[%s] No new content found for %s, forcing generation" %
+                                       (self._site_settings.public_name, c))
+                    else:
+                        self._log.Info("[%s] No new content found for %s, skipping generation" %
+                                       (self._site_settings.public_name, c))
+                        continue
+
                 month_pages = self._GenerateMonthPages(path=[ "cat", c ],
                                                        rel_base="../../",
                                                        curr_category=c,
@@ -258,6 +283,7 @@ class SiteDefault(SiteBase):
                                         all_categories=categories,
                                         items=items,
                                         month_pages=month_pages)
+                self._hash_store.Add(cat_hash_key)
 
         self._hash_store.Add(hash_key)
 
@@ -302,14 +328,12 @@ class SiteDefault(SiteBase):
 		#all_categories = [ 'cars','clubbing','diving','exercising','flying','hiking','public','rc','snow','trips','solar','linux','linuxha' ]
                 use_categories = self._site_settings.index_exclude.Filter(all_categories)
 		print ">>>>>>>>>>>>>>>>>>>>>>>>>>> Got categories %s from %s" % (str(use_categories), str(all_categories))
-		#use_categories = [ 'cars','clubbing','diving','exercising','flying','hiking','public','rc','snow','trips','solar','linux','linuxha' ]
-		#sys.exit(0)
 	    else:
                 use_categories = self._site_settings.index_exclude.Filter(all_categories)
         else:
             # we want only the specified category
             use_categories = [ curr_category ]
-	    if curr_category in ('osa', 'oshkosh', 'paris', 'italy2011', 'japan2013', 'france2013', 'indonesia2013', 'japan2014', 'indonesia2014', 'taiwan2014', 'nz2015', 'japan2015', 'costarica2015'):
+	    if curr_category in self._site_settings.cat_exclude:
 		item_page_override = 30
 	    if curr_category in ('bm'):
 		item_page_override = 1
@@ -325,7 +349,8 @@ class SiteDefault(SiteBase):
                 # item has no category. We accept it by default in the "all items" page
                 relevant_items.append(i)
 
-        if curr_category in self._site_settings.reverse_categories:
+        # This allows matching the main index with a category of None, which becomes "None"
+        if str(curr_category) in self._site_settings.reverse_categories:
             # sort by increasing date (thus reverse the name "decreasing date" order)
             relevant_items.sort(lambda x, y: cmp(x.date, y.date))
 
@@ -629,7 +654,7 @@ class SiteDefault(SiteBase):
                             relevant_items.append(i)
                             break
 
-        if curr_category in self._site_settings.reverse_categories:
+        if str(curr_category) in self._site_settings.reverse_categories:
             # sort by increasing date (thus reverse the name "decreasing date" order)
             relevant_items.sort(lambda x, y: cmp(x.date, y.date))
 
@@ -646,7 +671,7 @@ class SiteDefault(SiteBase):
 
         # The "natural" sort is to do a reverse sort.
         # If this category is reversed, use an incrementing sort.
-        keys.sort(reverse=not curr_category in self._site_settings.reverse_categories)
+        keys.sort(reverse=not str(curr_category) in self._site_settings.reverse_categories)
 
         np = len(keys)
         for n in xrange(0, np):
@@ -873,9 +898,12 @@ class SiteDefault(SiteBase):
                                  title):
         # TODO split here
         date, title = self._DateAndTitleFromTitle(title)
-        if not date:
-            date = self._last_gen_ts
         date = tags.get("date", date)     # override directory's date
+        if not date:
+            print "Missing Date for %s" % title;
+            sys.exit(1)
+            # I don't want to run this:
+            date = self._last_gen_ts
         title = tags.get("title", title)  # override directory's title
 
         img_params = None
@@ -935,7 +963,8 @@ class SiteDefault(SiteBase):
 
             # relative permalink, relative to the current page.
             # For an index, this links to the sub-category page if the post has categories.
-            rel_permalink_url = (not curr_category) and (categories and ("cat/" + categories[0] + "/") or "") or ""
+            #rel_permalink_url = (not curr_category) and (categories and ("cat/" + categories[0] + "/") or "") or ""
+            rel_permalink_url = (not curr_category) and (categories and ("/perso/" + categories[0] + "/") or "") or ""
             rel_permalink_url += permalink_url
 
             # absolute permalink, if current url is defined
@@ -1218,34 +1247,36 @@ class SiteDefault(SiteBase):
 
 	# munge links for public and private blogs
 	data = re.sub('../../media/', '/rigmedia/', data)
-	# rewrite all cat URLS to /perso, even in the private blog, except for
-	# a private only category not available under /perso (google in this case)
-	#data = re.sub('../../cat/(?!google)', '/perso/', data)
-	#data = re.sub('href="cat/(?!google)', 'href="/perso/', data)
-	data = re.sub('../../cat/', '/perso/', data)
-	data = re.sub('href="cat/', 'href="/perso/', data)
+# Code now outputs /perso/ here and in the template, instead of cat/...
+#	# rewrite all cat URLS to /perso, even in the private blog, except for
+#	# a private only category not available under /perso (google in this case)
+#	#data = re.sub('../../cat/(?!google)', '/perso/', data)
+#	#data = re.sub('href="cat/(?!google)', 'href="/perso/', data)
+#	data = re.sub('../../cat/', '/perso/', data)
+#	data = re.sub('href="cat/', 'href="/perso/', data)
 
-	if self._site_settings.dest_dir == 'blog':
-	    # public blog gets hidden links
-	    data = re.sub(r'\| <a href="/perso/osa/">Osa</a> ', '', data)
-	    data = re.sub(r'\| <a href="/perso/google/">Google</a> ', '', data)
-	    data = re.sub(r'\| <a href="/perso/family/">Family</a> ', '', data)
-	    # munge links for public blog
-	    data = re.sub('../../">All', '/perso/blog/">All', data)
-
-	# Hide these links everywhere, they're spammy.
-	data = re.sub(r'\| <a href="/perso/oshkosh/">Oshkosh</a> ', '', data)
-	data = re.sub(r'\| <a href="/perso/paris/">Paris</a> ', '', data)
-	data = re.sub(r'\| <a href="/perso/italy2011/">Italy2011</a> ', '', data)
-	data = re.sub(r'\| <a href="/perso/japan2013/">Japan2013</a> ', '', data)
-	data = re.sub(r'\| <a href="/perso/france2013/">France2013</a> ', '', data)
-	data = re.sub(r'\| <a href="/perso/indonesia2013/">Indonesia2013</a> ', '', data)
-	data = re.sub(r'\| <a href="/perso/japan2014/">Japan2014</a> ', '', data)
-	data = re.sub(r'\| <a href="/perso/indonesia2014/">Indonesia2014</a> ', '', data)
-	data = re.sub(r'\| <a href="/perso/taiwan2014/">Taiwan2014</a> ', '', data)
-	data = re.sub(r'\| <a href="/perso/nz2015/">Nz2015</a> ', '', data)
-	data = re.sub(r'\| <a href="/perso/japan2015/">Japan2015</a> ', '', data)
-	data = re.sub(r'\| <a href="/perso/costarica2015/">Costarica2015</a> ', '', data)
+# Moved to .rig3rc in 
+#	if self._site_settings.dest_dir == 'blog':
+#	    # public blog gets hidden links
+#	    data = re.sub(r'\| <a href="/perso/osa/">Osa</a> ', '', data)
+#	    data = re.sub(r'\| <a href="/perso/google/">Google</a> ', '', data)
+#	    data = re.sub(r'\| <a href="/perso/family/">Family</a> ', '', data)
+#	    # munge links for public blog
+#	    data = re.sub('../../">All', '/perso/blog/">All', data)
+#
+#	# Hide these links everywhere, they're spammy.
+#	data = re.sub(r'\| <a href="/perso/oshkosh/">Oshkosh</a> ', '', data)
+#	data = re.sub(r'\| <a href="/perso/paris/">Paris</a> ', '', data)
+#	data = re.sub(r'\| <a href="/perso/italy2011/">Italy2011</a> ', '', data)
+#	data = re.sub(r'\| <a href="/perso/japan2013/">Japan2013</a> ', '', data)
+#	data = re.sub(r'\| <a href="/perso/france2013/">France2013</a> ', '', data)
+#	data = re.sub(r'\| <a href="/perso/indonesia2013/">Indonesia2013</a> ', '', data)
+#	data = re.sub(r'\| <a href="/perso/japan2014/">Japan2014</a> ', '', data)
+#	data = re.sub(r'\| <a href="/perso/indonesia2014/">Indonesia2014</a> ', '', data)
+#	data = re.sub(r'\| <a href="/perso/taiwan2014/">Taiwan2014</a> ', '', data)
+#	data = re.sub(r'\| <a href="/perso/nz2015/">Nz2015</a> ', '', data)
+#	data = re.sub(r'\| <a href="/perso/japan2015/">Japan2015</a> ', '', data)
+#	data = re.sub(r'\| <a href="/perso/costarica2015/">Costarica2015</a> ', '', data)
 
         dest_file = os.path.join(dest_dir, leafname)
         if self._dry_run:

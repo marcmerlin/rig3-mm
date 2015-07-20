@@ -125,7 +125,8 @@ class IncludeExclude(Hashable):
         if words:
             # split on whitespace or comma
             # categories are case insensitive
-            words = _CAT_FILTER_SEP.split(words.lower())
+            #words = _CAT_FILTER_SEP.split(words.lower())
+            words = _CAT_FILTER_SEP.split(words)
         if not words:
             return (None, None)
         for word in words:
@@ -246,8 +247,10 @@ class SiteSettings(object):
                  num_item_page=DEFAULT_ITEMS_PER_PAGE,
                  num_item_atom=DEFAULT_ITEMS_PER_PAGE,
                  html_header="html_header.html",
+                 html_month_list="html_month_list.html",
                  toc_categories=IncludeExclude(None, IncludeExclude.ALL),
                  reverse_categories=IncludeExclude(None, IncludeExclude.ALL),
+                 cat_exclude=None,
                  blog_file_pattern=None,
                  blog_dir_pattern=None,
                  blog_dir_valid_files=None,
@@ -289,8 +292,10 @@ class SiteSettings(object):
         self.num_item_page = int(num_item_page)
         self.num_item_atom = int(num_item_atom)
         self.html_header = html_header
+        self.html_month_list = html_month_list
         self.reverse_categories = reverse_categories
         self.toc_categories = toc_categories
+        self.cat_exclude = cat_exclude
         self.blog_file_pattern = blog_file_pattern
         self.blog_dir_pattern = blog_dir_pattern
         self.blog_dir_valid_files = blog_dir_valid_files

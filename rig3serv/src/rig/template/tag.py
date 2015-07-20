@@ -26,6 +26,7 @@ import os
 import re
 import cgi
 import urllib
+import md5
 
 _RE_FIRST_WORD = re.compile(r"\s*(\w+)\s+(.*)")
 _RE_URL = re.compile(r"(?:(?P<proto>[a-z]+)://(?P<host>[^/#]+))?(?P<path>.*)")
@@ -226,7 +227,6 @@ class TagInsert(Tag):
     def Generate(self, log, tag_node, context):
         filename = eval(tag_node.Parameters(), dict(context))
 
-        print "filename: %s in dir %s" % (filename, os.getcwd())
         if not not filename:
             template_file = None
 
@@ -260,7 +260,17 @@ class TagInsert(Tag):
             from rig.template.template import Template
             template = Template(log, file=template_file)
             result = template.Generate(context)
-            return result
+
+            # munge links for public blog
+            result = re.sub('../../">All', '/perso/blog/">All', result)
+
+            hash = md5.new(result).hexdigest()
+            insert_fn = "include/%s" % hash
+            if not os.path.exists(insert_fn):
+                f=open(insert_fn, "w")
+                f.write(result)
+                f.close()
+            return "<!--#include virtual='/rigmedia/%s'-->\n" % insert_fn
         return ""
 
 
