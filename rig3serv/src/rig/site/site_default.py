@@ -125,6 +125,12 @@ class SiteDefault(SiteBase):
         self._enable_cache = os.getenv("DISABLE_RIG3_CACHE") is None
         self._debug_cache  = os.getenv("DEBUG_RIG3_CACHE")   is not None
 
+        # This is a gross hack that keeps track of the oldest date of a izu
+        # that was rendered and only generates pages that are newer than that
+        # date. If the code does the wrong thing (like not detecting changes to
+        # html pages), blow the cache to force a full regeneration.
+        self._min_generate_date = datetime(2999,1,1, 0,0,0);
+
         if self._enable_cache:
             self._hash_store.Load()
             self._ClearCache(site_settings)
@@ -160,6 +166,7 @@ class SiteDefault(SiteBase):
         - categories: list of categories accumulated from each entry
         - items: list of SiteItem
         """
+        # TODO DATE: only output files bigger than a certain date
         # Sort by decreasing date (i.e. compares y to x, not x to y)
         items.sort(lambda x, y: cmp(y.date, x.date))
 
@@ -222,9 +229,8 @@ class SiteDefault(SiteBase):
             for c in categories:
                 # Get a list of items for this category and skip page generation
                 # if no new posts.
-                # Unfortunately the main blog is still always generated, but we can skip
-                # categories. 
-                # TODO: smart way not to re-generate month pages if they did not change.
+                # Unfortunately the main blog is still always generated,
+                # but we can skip categories.
                 relevant_items = []
                 for i in items:
                     if i.categories:
@@ -581,6 +587,9 @@ class SiteDefault(SiteBase):
         keywords["rig3_version"] = "%s-%s" % (version.VersionString(),
                                               version.SvnRevision())
 
+        self._log.Info("[%s] Will write posts newer than %s",
+            self._site_settings.public_name, str(self._min_generate_date))
+
         for i in relevant_items:
             # Generate the content of the post, specific to the current category
             if i.categories:
@@ -593,6 +602,15 @@ class SiteDefault(SiteBase):
                 # top level when curr_category is null.
                 continue
 
+            filename = self._SinglePermalink(i.date, i.title)
+            isnew = cmp(i.date, self._min_generate_date)
+            if (isnew == -1):
+                self._log.Debug("[%s] Not writing %s, %s older than %s",
+                    self._site_settings.public_name,
+                    filename, str(i.date), str(self._min_generate_date))
+                continue
+
+
 	    # html_entry contains raw permalink_url which we want
             content = i.content_gen(SiteDefault._TEMPLATE_HTML_ENTRY, keywords)
 	    # i is SiteItem
@@ -600,7 +618,6 @@ class SiteDefault(SiteBase):
             keywords["entry"] = entry
             keywords["last_content_ts"] = None
 
-            filename = self._SinglePermalink(i.date, i.title)
             keywords["filename"] = filename
 
             # Finally generate the single page for the current category
@@ -721,12 +738,21 @@ class SiteDefault(SiteBase):
 
         keywords["all_entries"] = all_entries
 
+        self._log.Info("[%s] Will write monthly pages >= %s",
+            self._site_settings.public_name, str(self._min_generate_date.strftime("%Y-%m")))
         for page in pages:
             p = page[0]
             filename = page[1]
             keywords["entries"] = page[2]
             keywords["last_content_ts"] = page[3]
             keywords["title"] = title + " - " + p.date.strftime("%B %Y")
+
+            isnew = cmp(p.date.strftime("%Y-%m"), self._min_generate_date.strftime("%Y-%m"))
+            if (isnew == -1):
+                self._log.Debug("[%s] Not writing %s, %s older than %s",
+                    self._site_settings.public_name,
+                    filename, p.date.strftime("%Y-%m"), self._min_generate_date.strftime("%Y-%m"))
+                continue
 
             content = self._FillTemplate(SiteDefault._TEMPLATE_HTML_MONTH, **keywords)
             self._WriteFile(content, self._site_settings.dest_dir, os.path.join(base_path, filename))
@@ -826,6 +852,8 @@ class SiteDefault(SiteBase):
 
         return may_have_images, all_files, izu_file, html_file, title, rel_dir
 
+    # this is called as a lambda inside a cache function, so it's not convenient to
+    # process the date updates outside of this method.
     def __GenItem_GetSections(self,
                               source_item,
                               may_have_images,
@@ -846,6 +874,21 @@ class SiteDefault(SiteBase):
                               keywords["rig_base"],
                               keywords["img_gen_script"])
             tags, sections = p.RenderFileToHtml(izu_file)
+
+            # source_item is either a Sourcefile or SourceDir object
+            try:
+                date, _ = self._DateAndTitleFromTitle(source_item.rel_dir.basename())
+            except:
+                date = source_item.date
+            isnew = cmp(date, self._min_generate_date)
+            self._log.Info("%s: Current last date: %s, post date: %s, newer? %d" %
+                   ( izu_file, str(self._min_generate_date), str(date), isnew))
+            # We found a post older than the minimal date
+            if isnew == -1:
+                self._min_generate_date = date
+                self._log.Info(">>> New oldest date: %s" %
+                       (str(self._min_generate_date)))
+                print source_item
 
             for k, v in sections.iteritems():
                 if isinstance(v, (str, unicode)):
@@ -873,7 +916,6 @@ class SiteDefault(SiteBase):
                                    keywords["rig_base"],
                                    keywords["img_gen_script"])
             tags = izu_parser.ParseFirstLine(sections["html"])
-            #DEBUG--self._log.Debug("HTML : %s => '%s'", main_filename, sections["html"])
         else:
             self._log.Debug("No content for source %s", source_item)
             return None, None
@@ -896,7 +938,7 @@ class SiteDefault(SiteBase):
                                  tags,
                                  cats,
                                  title):
-        # TODO split here
+	self._log.Debug("Processing file/dir "+title)
         date, title = self._DateAndTitleFromTitle(title)
         date = tags.get("date", date)     # override directory's date
         if not date:
@@ -1336,7 +1378,6 @@ class SiteDefault(SiteBase):
         - a tuple (datetime, title)
         - or (None, original title)
         """
-	print "Processing file/dir "+title
         dt = None
         ti = title
 

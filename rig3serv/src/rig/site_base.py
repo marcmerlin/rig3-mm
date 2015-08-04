@@ -211,9 +211,10 @@ class SiteBase(object):
 
         categories = self._CollectCategories(site_items)
 
-        self._log.Info("[%s] Found %d site_items, %d categories",
+        # this happens at the end when everything has already been parsed and generated
+        self._log.Info("[%s] Found %d site_items, %d categories: %s",
                self._site_settings.public_name,
-               len(site_items), len(categories))
+               len(site_items), len(categories), str(categories))
 
         s = stats.Start("2-gen")
 
@@ -270,7 +271,7 @@ class SiteBase(object):
                 item_hash = source_item.RigHash().hexdigest()
             self._log.Debug("New Source Item [#%s]: %s", item_hash, repr(source_item))
             if item_hash in dups:
-                self._log.Info("Skipping dup source item %s", source_item.PrettyRepr())
+                self._log.Debug("Skipping dup source item %s", source_item.PrettyRepr())
             else:
                 dups[item_hash] = source_item
                 site_item = self.GenerateItem(source_item)
