@@ -343,6 +343,8 @@ class SiteDefault(SiteBase):
 		item_page_override = 30
 	    if curr_category in ('bm'):
 		item_page_override = 1
+	    if curr_category in ('trips'):
+		item_page_override = 3
 
         relevant_items = []
         for i in items:
@@ -876,10 +878,22 @@ class SiteDefault(SiteBase):
             tags, sections = p.RenderFileToHtml(izu_file)
 
             # source_item is either a Sourcefile or SourceDir object
+            # This does not work ona sourcefile which doesn't have rel_dir
             try:
                 date, _ = self._DateAndTitleFromTitle(source_item.rel_dir.basename())
             except:
-                date = source_item.date
+                # I wish I could use this, but it returns a date that isn't the post date
+                # (usually current time).
+                #date = source_item.date
+                # So we brute-force it and regenerate everything:
+                date = datetime(1900,1,1, 0,0,0);
+                self._log.Info("%s: couldn't get date on file post, setting to %s" %
+                       ( izu_file, str(date)))
+            if not date:
+                # Force outputting of all files since we don't have a date.
+                date = datetime(1900,1,1, 0,0,0);
+                self._log.Info("%s: couldn't get date, setting to %s" %
+                       ( izu_file, str(date)))
             isnew = cmp(date, self._min_generate_date)
             self._log.Info("%s: Current last date: %s, post date: %s, newer? %d" %
                    ( izu_file, str(self._min_generate_date), str(date), isnew))
@@ -888,7 +902,6 @@ class SiteDefault(SiteBase):
                 self._min_generate_date = date
                 self._log.Info(">>> New oldest date: %s" %
                        (str(self._min_generate_date)))
-                print source_item
 
             for k, v in sections.iteritems():
                 if isinstance(v, (str, unicode)):
@@ -938,7 +951,7 @@ class SiteDefault(SiteBase):
                                  tags,
                                  cats,
                                  title):
-	self._log.Debug("Processing file/dir "+title)
+	self._log.Info("Processing file/dir "+title) # DEBUG
         date, title = self._DateAndTitleFromTitle(title)
         date = tags.get("date", date)     # override directory's date
         if not date:
@@ -1162,7 +1175,9 @@ class SiteDefault(SiteBase):
                 if not merge_in_excellent:
                     series.append(links)
 
-        elif num_normal > 0 and num_normal <= 6:  # TODO: max_num_normal site pref
+        #elif num_normal > 0 and num_normal <= 6:  # TODO: max_num_normal site pref
+        # FIXME(merlin): I've disabled this, I don't want normal thumbnails
+        elif 0:  # TODO: max_num_normal site pref
             # We got some up to 6 normal-rated images.
             # Display them using the default preview size.
             keys = images.keys()
@@ -1297,7 +1312,7 @@ class SiteDefault(SiteBase):
 #	data = re.sub('../../cat/', '/perso/', data)
 #	data = re.sub('href="cat/', 'href="/perso/', data)
 
-# Moved to .rig3rc in 
+# Moved to .rig3rc in  cat_exclude
 #	if self._site_settings.dest_dir == 'blog':
 #	    # public blog gets hidden links
 #	    data = re.sub(r'\| <a href="/perso/osa/">Osa</a> ', '', data)
@@ -1308,17 +1323,7 @@ class SiteDefault(SiteBase):
 #
 #	# Hide these links everywhere, they're spammy.
 #	data = re.sub(r'\| <a href="/perso/oshkosh/">Oshkosh</a> ', '', data)
-#	data = re.sub(r'\| <a href="/perso/paris/">Paris</a> ', '', data)
-#	data = re.sub(r'\| <a href="/perso/italy2011/">Italy2011</a> ', '', data)
 #	data = re.sub(r'\| <a href="/perso/japan2013/">Japan2013</a> ', '', data)
-#	data = re.sub(r'\| <a href="/perso/france2013/">France2013</a> ', '', data)
-#	data = re.sub(r'\| <a href="/perso/indonesia2013/">Indonesia2013</a> ', '', data)
-#	data = re.sub(r'\| <a href="/perso/japan2014/">Japan2014</a> ', '', data)
-#	data = re.sub(r'\| <a href="/perso/indonesia2014/">Indonesia2014</a> ', '', data)
-#	data = re.sub(r'\| <a href="/perso/taiwan2014/">Taiwan2014</a> ', '', data)
-#	data = re.sub(r'\| <a href="/perso/nz2015/">Nz2015</a> ', '', data)
-#	data = re.sub(r'\| <a href="/perso/japan2015/">Japan2015</a> ', '', data)
-#	data = re.sub(r'\| <a href="/perso/costarica2015/">Costarica2015</a> ', '', data)
 
         dest_file = os.path.join(dest_dir, leafname)
         if self._dry_run:
@@ -1395,9 +1400,9 @@ class SiteDefault(SiteBase):
                 dt = datetime(int(m.group("year" ) or 0),
                               int(m.group("month") or 1),
                               int(m.group("day"  ) or 1),
-                              int(m.group("hour" ) or 0),
-                              int(m.group("min"  ) or 0),
-                              int(m.group("sec"  ) or 0))
+                              int(m.group("hour" ) or 1),
+                              int(m.group("min"  ) or 1),
+                              int(m.group("sec"  ) or 1))
             except ValueError, e:
                 self._log.Warn("Failed to extract date from title '%s': %s", title, str(e))
 
@@ -1407,9 +1412,9 @@ class SiteDefault(SiteBase):
                     dt = datetime(int(m.group("year" ) or 0),
                                   int(m.group("month") or 1),
                                   int(m.group("day"  ) or 1),
-                                  0,
-                                  0,
-                                  0)
+                                  1,
+                                  1,
+                                  1)
             except ValueError, e:
                 # This time we don't ignore it. If you get an exception here, please
                 # check your title or adjust the regexps for your site.
@@ -1437,6 +1442,8 @@ class SiteDefault(SiteBase):
         consequently clear the cache.
         """
         rig_version = Version()
+        # Marc MM hack, now that pages are html includes, changing the theme should not
+        # Force regneration of all headers (TODO FIXME)
         cache_coherency_key = {
             "site settings": site_settings,
             "theme": site_settings.theme,

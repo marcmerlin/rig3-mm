@@ -867,6 +867,9 @@ class IzuParser(object):
                 if not result:
                     #result = self._InternalGenRigUrl(choice, title, is_link, size, caption)
 		    result = self._InternalGenRigUrl(subdir, filename, title, is_link, size, caption)
+            else:
+                self._log.Error("Cannot find image %s" % image_glob)
+                sys.exit(2)
         # Don't center if there is no picture:
         if result.find("<img ") != -1:
             return "<p align=center>\n" + result + "\n</p>"

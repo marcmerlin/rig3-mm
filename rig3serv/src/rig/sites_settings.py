@@ -259,12 +259,13 @@ class SiteSettings(object):
                  date_ymd_pattern=None,
                  img_pattern=None,
                  dup_on_realpath=False,
-                 youtube_html="""<object width="%(sx)s" height="%(sy)s">
-<param name="movie" value="http://www.youtube.com/v/%(id)s&hl=en&fs=1&rel=0"></param>
-<param name="allowFullScreen" value="true"></param>
-<param name="allowscriptaccess" value="always"></param>
-<embed src="http://www.youtube.com/v/%(id)s&hl=en&fs=1&rel=0" type="application/x-shockwave-flash" allowscriptaccess="always" allowfullscreen="true" width="%(sx)s" height="%(sy)s"></embed>
-</object>""",
+#                 youtube_html="""<object width="%(sx)s" height="%(sy)s">
+#<param name="movie" value="http://www.youtube.com/v/%(id)s&hl=en&fs=1&rel=0"></param>
+#<param name="allowFullScreen" value="true"></param>
+#<param name="allowscriptaccess" value="always"></param>
+#<embed src="http://www.youtube.com/v/%(id)s&hl=en&fs=1&rel=0" type="application/x-shockwave-flash" allowscriptaccess="always" allowfullscreen="true" width="%(sx)s" height="%(sy)s"></embed>
+#</object>""",
+                 youtube_html="""<iframe width="%(sx)s" height="%(sy)s" src="https://www.youtube.com/embed/%(id)s" frameborder="0" allowfullscreen></iframe>""",
                  youtube_sx="640",
                  youtube_sy="385",
                  enable_sharing=False,
