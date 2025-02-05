@@ -780,6 +780,7 @@ class SiteDefault(SiteBase):
         Arguments:
         - source_item: An instance of SourceItem.
         """
+        self._log.Info(">>>> Before GenItem which renders files before checking category")
         may_have_images, all_files, izu_file, html_file, title, rel_dir = \
                                             self.__GenItem_GetFiles(source_item)
 
@@ -809,7 +810,9 @@ class SiteDefault(SiteBase):
         # Are item categories accepted on this site?
         cats = tags.get("cat", {}).keys()
         if not self._site_settings.cat_filter.Matches(cats):
+            self._log.Info(">>>> "+ title +" izu cat no match: "+str(cats))
             return None
+        self._log.Info(">>>> "+ title +" izu cat did match: "+str(cats))
         cats.sort()
 
         return self.__GenItem_CreateSiteItem(source_item,
@@ -867,7 +870,7 @@ class SiteDefault(SiteBase):
         tags = {}
 
         if izu_file:
-            self._log.Info("[%s] Render '%s' to HTML",
+            self._log.Info("[%s] GenItem called from GenerateItem Render '%s' to HTML with IzuParser (before knowing cat or date) ",
                            self._site_settings.public_name,
                            izu_file)
 
@@ -878,7 +881,7 @@ class SiteDefault(SiteBase):
             tags, sections = p.RenderFileToHtml(izu_file)
 
             # source_item is either a Sourcefile or SourceDir object
-            # This does not work ona sourcefile which doesn't have rel_dir
+            # This does not work on a sourcefile which doesn't have rel_dir
             try:
                 date, _ = self._DateAndTitleFromTitle(source_item.rel_dir.basename())
             except:
@@ -1463,12 +1466,14 @@ class SiteDefault(SiteBase):
                             hash_key,
                             repr(cache_coherency_key))
 
+        # Marc MM (TODO FIXME): disable cache clearing, it takes too long if it triggers and don't hvae
+        # time for it.
         if not f:
-            self._log.Info("[%s] Clear Cache",
+            self._log.Info("[%s] WOULD Clear Cache",
                            self._site_settings.public_name)
-            self._cache.Clear()
-            self._hash_store.Clear()
-            self._hash_store.Add(hash_key)
+            #self._cache.Clear()
+            #self._hash_store.Clear()
+            #self._hash_store.Add(hash_key)
 
 
 
