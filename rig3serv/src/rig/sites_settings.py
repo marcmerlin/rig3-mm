@@ -254,7 +254,7 @@ class SiteSettings(object):
                  blog_file_pattern=None,
                  blog_dir_pattern=None,
                  blog_dir_valid_files=None,
-                 mangled_name_len=50,
+                 mangled_name_len=100,
                  use_curr_month_in_index=True,
                  date_ymd_pattern=None,
                  img_pattern=None,

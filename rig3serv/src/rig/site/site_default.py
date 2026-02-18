@@ -1,4 +1,5 @@
 #!/usr/bin/python
+# -*- coding: utf-8 -*-
 #-----------------------------------------------------------------------------|
 """
 Rig3 module: Site generator for "default" theme
@@ -53,6 +54,7 @@ class ContentEntry(object):
         self.permalink_direct = permalink_direct
 
     def __repr__(self):
+        #print "----- %s => %s" % (str(self.title), str(self.permalink))
         return "<%s: title %s, date %s, link %s, content %s>" % (
              self.__class__.__name__, self.title, self.date, self.permalink, self.content)
 
@@ -206,9 +208,9 @@ class SiteDefault(SiteBase):
                                 all_categories=categories,
                                 items=items,
                                 month_pages=month_pages,
-				max_num_pages=1,
-				base_filename="allposts", 
-				item_page_override=999)
+                                max_num_pages=1,
+                                base_filename="allposts", 
+                                item_page_override=999)
         self._GenerateAtomFeed (path="",
                                 rel_base="",
                                 curr_category=None,
@@ -329,22 +331,42 @@ class SiteDefault(SiteBase):
         # filter relevant items (or all of them if there's no curr_category)
         if curr_category is None:
             # index_exclude indicates which categories to exclude for the "all index"
-	    if self._site_settings.dest_dir == 'blog':
-		#print ">>>>>>>>>>>>>>>>>>>>>>>>>>> First had categories %s" % (str(all_categories))
-		#all_categories = [ 'cars','clubbing','diving','exercising','flying','hiking','public','rc','snow','trips','solar','linux','linuxha' ]
+            if self._site_settings.dest_dir == 'blog':
+                #print ">>>>>>>>>>>>>>>>>>>>>>>>>>> First had categories %s" % (str(all_categories))
                 use_categories = self._site_settings.index_exclude.Filter(all_categories)
-		print ">>>>>>>>>>>>>>>>>>>>>>>>>>> Got categories %s from %s" % (str(use_categories), str(all_categories))
-	    else:
+                print ">>>>>>>>>>>>>>>>>>>>>>>>>>> Got categories %s from %s" % (str(use_categories), str(all_categories))
+            else:
                 use_categories = self._site_settings.index_exclude.Filter(all_categories)
         else:
             # we want only the specified category
             use_categories = [ curr_category ]
-	    if curr_category in self._site_settings.cat_exclude:
-		item_page_override = 30
-	    if curr_category in ('bm'):
-		item_page_override = 1
-	    if curr_category in ('trips'):
-		item_page_override = 3
+        # this avoids having snow match japansnow2024
+        excluded_categories = set(self._site_settings.cat_exclude.split(','))
+        # this allows showing all posts for a trip category, but be careful, it may only work
+        # with the "/links.html" postfix.
+        if curr_category in excluded_categories: 
+            print "********** Got categories %s, changing item_page_override from %d to 50" % (str(curr_category), item_page_override)
+            item_page_override = 50
+        if curr_category == 'bm': 
+            item_page_override = 1
+            print "********** Got category %s, CHANGED item_page_override to %d" % (str(curr_category), item_page_override)
+        if curr_category == 'trips': 
+            item_page_override = 3
+            print "********** Got category %s, CHANGED item_page_override to %d" % (str(curr_category), item_page_override)
+        if curr_category == 'clubbing': 
+            item_page_override = 3
+            print "********** Got category %s, CHANGED item_page_override to %d" % (str(curr_category), item_page_override)
+        if curr_category == 'festivals': 
+            item_page_override = 3
+            print "********** Got category %s, CHANGED item_page_override to %d" % (str(curr_category), item_page_override)
+        if curr_category == 'edc': 
+            item_page_override = 2
+            print "********** Got category %s, CHANGED item_page_override to %d" % (str(curr_category), item_page_override)
+        if curr_category == 'dreamstate': 
+            item_page_override = 2
+            print "********** Got category %s, CHANGED item_page_override to %d" % (str(curr_category), item_page_override)
+        # caller should pass item_page_override, but not working. Force it here
+        if base_filename=="allposts": item_page_override = 9999
 
         relevant_items = []
         for i in items:
@@ -362,10 +384,12 @@ class SiteDefault(SiteBase):
             # sort by increasing date (thus reverse the name "decreasing date" order)
             relevant_items.sort(lambda x, y: cmp(x.date, y.date))
 
+        print "********** Got category %s, for base_filename %s which set item_page_override to %d" % (str(curr_category), str(base_filename), item_page_override)
         num_item_page = item_page_override or int(self._site_settings.num_item_page)
         assert isinstance(num_item_page, (int, long))
         if num_item_page < 1:
             num_item_page = DEFAULT_ITEMS_PER_PAGE
+        print "********** num_item_page for %s/%s/%s is now %d" % (str(self._site_settings.public_name), str(curr_category), str(base_filename), num_item_page)
 
         keywords = self._site_settings.AsDict()
 
@@ -1351,8 +1375,32 @@ class SiteDefault(SiteBase):
         - If the name is too long, keep a shorter version with a CRC at the end.
         Returns the new file name.
         """
-        name = re.sub(r"[ /\\-]+", "-", leafname)
+
+        ACCENT_MAP = {
+            u'é': u'e', u'è': u'e', u'ê': u'e', u'ë': u'e',
+            u'É': u'E', u'È': u'E', u'Ê': u'E', u'Ë': u'E',
+            u'à': u'a', u'â': u'a', u'î': u'i', u'ï': u'i',
+            u'ô': u'o', u'û': u'u', u'ù': u'u', u'ç': u'c',
+        }
+
+        name = leafname
+        # Do not mangle accents
+        #print "--------------- Got name      %s" % (str(name))
+        name = name.decode('utf-8') if isinstance(name, str) else name
+
+        # Direct translation: replace é with e, etc.
+        for accent_char, ascii_char in ACCENT_MAP.items():
+            name = name.replace(accent_char, ascii_char)
+
+        # Now that accents are gone, convert to standard ASCII string safely
+        name = name.encode('ascii', 'ignore')
+        #print "--------------- normalized to %s" % (str(name))
+
+
+        name = re.sub(r"[ /\\-]+", "-", name)
         name = re.sub(r"[^a-zA-Z0-9-]+", "_", name)
+        #print "--------------- Final name    %s" % (str(name))
+
         if maxlen <= 0:
             maxlen = self._site_settings.mangled_name_len
         if maxlen > 0 and len(name) > maxlen:
@@ -1480,7 +1528,7 @@ class SiteDefault(SiteBase):
 #------------------------
 # Local Variables:
 # mode: python
-# tab-width: 4
+# tab-width: 8
 # py-continuation-offset: 4
 # py-indent-offset: 4
 # sentence-end-double-space: nil

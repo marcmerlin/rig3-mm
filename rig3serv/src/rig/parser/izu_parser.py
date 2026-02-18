@@ -647,7 +647,7 @@ class IzuParser(object):
                 t      = m.group("t")  or ""
                 after  = m.group("after")  or ""
 
-                url_extra = t and ("?start=%s" % t) or ""
+                url_extra = t and ("?start=%s&cc_lang_pref=en&cc_load_policy=1" % t) or "?cc_lang_pref=en&cc_load_policy=1"
                 cmd = '[[[raw youtube_html %% { "id": "%s", "sx": %s, "sy": %s, "url_extra": "%s" } ]]' \
                         % (id, sx, sy, url_extra)
 
@@ -1051,7 +1051,7 @@ class IzuParser(object):
             if cat:
                 #print '>>>> Cats '+cat+'\n'
                 cats[cat] = True
-                if cat in ('cars', 'dining', 'flying', 'snow', 'trips'):
+                if cat in ('cars', 'dining', 'flying', 'trips'):
                     cats['n'+cat] = True
                     #print '>++> ' + 'n'+cat +'\n'
         state.Tags()[tag] = cats
