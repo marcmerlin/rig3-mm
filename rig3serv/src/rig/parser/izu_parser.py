@@ -1229,6 +1229,15 @@ class IzuParser(object):
 
             self._WriteImgGenCache(cache_file, output)
 
+        # img-gen outputs UTF-8 bytes (e.g. UTF-8 filenames like Chateau_Perche.webm);
+        # convert to rig3's internal iso-8859-1 (+ xmlcharrefreplace) so _WriteFile()
+        # does not double-encode them into mojibake (Chateau_PerchA(c).webm).
+        if isinstance(output, str):
+            try:
+                output = output.decode("utf-8").encode("iso-8859-1", "xmlcharrefreplace")
+            except UnicodeDecodeError:
+                pass
+
         result = output
         if output.find("<a href") == -1 and output.find("<img ") == -1:
             # result must be an URL. Wrap in <img> tag.

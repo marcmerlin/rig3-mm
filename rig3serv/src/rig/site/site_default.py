@@ -1264,7 +1264,9 @@ class SiteDefault(SiteBase):
                     links.append(self._GetRigLink(keywords, source_dir, entry["top_name"], -1))
             series.append(links)
 
-        elif num_images:
+        else:
+            # Note: use else (not elif num_images) because non-rated photo filenames don't
+            # match img_pattern (num_images == 0), yet we still want the album link.
             # There are some images but none is considered good enough for the
             # auto-preview. Just generate a link on the album.
             #
