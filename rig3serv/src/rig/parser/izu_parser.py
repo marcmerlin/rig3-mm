@@ -960,8 +960,8 @@ class IzuParser(object):
         """
         result = ""
         filename = state.Filename()
-        if filename and image_glob:
-            rel_file = state.RelFile()
+        rel_file = state.RelFile()
+        if (rel_file or (filename and not filename.startswith("<"))) and image_glob:
             if rel_file:
                 abs_dir = rel_file.dirname().abs_path
             else:
@@ -993,8 +993,8 @@ class IzuParser(object):
         """
         result = ""
         filename = state.Filename()
-        if filename and image_glob:
-            rel_file = state.RelFile()
+        rel_file = state.RelFile()
+        if (rel_file or (filename and not filename.startswith("<"))) and image_glob:
             if rel_file:
                 abs_dir = rel_file.dirname().abs_path
             else:
