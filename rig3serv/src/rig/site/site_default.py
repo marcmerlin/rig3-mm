@@ -131,6 +131,7 @@ class SiteDefault(SiteBase):
         # date. If the code does the wrong thing (like not detecting changes to
         # html pages), blow the cache to force a full regeneration.
         self._min_generate_date = datetime(1900,1,1, 0,0,0) if self._force else datetime(2999,1,1, 0,0,0)
+        self._template_ts = PathTimestamp(self._TemplateThemeDirs(theme=site_settings.theme))
 
         if self._enable_cache:
             self._hash_store.Load()
@@ -1100,8 +1101,8 @@ class SiteDefault(SiteBase):
             _keywords["rel_permalink_url"] = rel_permalink_url
             _keywords["abs_permalink_url"] = abs_permalink_url
 
-        # Check the generator cache
-        _cache_key = [ _template, _keywords["_cache_key"] ]
+        # Check the generator cache (include _template_ts so in-place template edits bust 2.2 Content)
+        _cache_key = [ _template, _keywords["_cache_key"], self._template_ts ]
         if _extra_keywords:
             _key_temp_dict = _extra_keywords.copy()
             # Strip volatile/page-level keys unused by entry templates so new months
@@ -1587,6 +1588,28 @@ class SiteDefault(SiteBase):
                             f,
                             hash_key,
                             repr(cache_coherency_key))
+
+        # Track template/theme changes separately from full site_settings so editing
+        # a template or changing template_dir automatically regenerates all HTML pages
+        # (clearing _hash_store and forcing _min_generate_date=1900-01-01) while
+        # keeping 1.1 Izu and /var/tmp/rig3-img-gen-cache intact.
+        template_coherency_key = {
+            "theme": site_settings.theme,
+            "template_dir": site_settings.template_dir,
+            "theme TS": self._template_ts,
+            }
+        template_hash_key = self._cache.GetKey(template_coherency_key)
+        if self._enable_cache and not self._hash_store.Contains(template_hash_key):
+            self._log.Info("[%s] Templates changed (theme=%s, dir=%s, ts=%s); "
+                           "clearing page hash store and regenerating all HTML pages "
+                           "(keeping 1.1 Izu and img-gen caches).",
+                           self._site_settings.public_name,
+                           site_settings.theme,
+                           site_settings.template_dir,
+                           self._template_ts)
+            self._hash_store.Clear()
+            self._hash_store.Add(template_hash_key)
+            self._min_generate_date = datetime(1900, 1, 1, 0, 0, 0)
 
         # Marc MM (TODO FIXME): disable cache clearing, it takes too long if it triggers and don't hvae
         # time for it.
