@@ -1356,11 +1356,17 @@ class SiteDefault(SiteBase):
         tags = IzuParser(self._log, None, None).ParseFileFirstLine(full_path, encoding)
         encoding = tags.get("encoding", encoding)
 
-        f = codecs.open(full_path, mode="rU",
-                        encoding=encoding,
-                        errors="xmlcharrefreplace")
-        data = f.read()
-        f.close()
+        f = open(full_path, "rU")
+        try:
+            raw = f.read()
+        finally:
+            f.close()
+        enc = encoding or "iso-8859-1"
+        try:
+            data = raw.decode(enc)
+        except UnicodeDecodeError:
+            self._log.Debug("File %s is not valid %s; falling back to iso-8859-1", full_path, enc)
+            data = raw.decode("iso-8859-1")
 
         # Internally we only process ISO-8859-1 and replace
         # unknown entities by their XML hexa encoding

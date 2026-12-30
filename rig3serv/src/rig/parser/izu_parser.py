@@ -254,43 +254,47 @@ class IzuParser(object):
         f = StringIO(source)
         return self.__RenderContent(f, encoding, rel_file)
 
+    def _DecodeBytes(self, raw, encoding, filename):
+        enc = encoding or "iso-8859-1"
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            self._log.Debug("File %s is not valid %s; falling back to iso-8859-1", filename, enc)
+            return raw.decode("iso-8859-1")
+
+    def _ReadFileLines(self, filename, encoding):
+        f = open(filename, "rU")
+        try:
+            raw = f.read()
+        finally:
+            f.close()
+        return self._DecodeBytes(raw, encoding, filename).splitlines(True)
+
     def __RenderContent(self, filestream, encoding=None, rel_file=None):
-        f = None
         result = None
         try:
             if isinstance(filestream, (str, unicode)):
-                # open with 1=line buffered, U=universal end-of-lines
-                f = codecs.open(filestream, mode="rU", buffering=1,
-                                encoding=encoding,
-                                errors="xmlcharrefreplace")
                 filename = filestream
                 rel_file = RelFile(os.path.dirname(filestream), os.path.basename(filestream))
+                lines = self._ReadFileLines(filename, encoding)
+                if self._img_gen_script and os.getenv("DISABLE_RIG3_CACHE") is None:
+                    self._PrewarmImgGenCache(lines, filename, rel_file)
+                stream = _ListStream(lines)
             elif isinstance(filestream, RelPath):
                 filename = filestream.abs_path
                 rel_file = filestream
-                # open with 1=line buffered, U=universal end-of-lines
-                f = codecs.open(filename, mode="rU", buffering=1,
-                                encoding=encoding,
-                                errors="xmlcharrefreplace")
-            else:
-                f = filestream
-                filename = "<internal stream>"
-
-            if (f != filestream and self._img_gen_script and
-                    os.getenv("DISABLE_RIG3_CACHE") is None):
-                lines = f.readlines()
-                f.close()
-                f = None
-                self._PrewarmImgGenCache(lines, filename, rel_file)
+                lines = self._ReadFileLines(filename, encoding)
+                if self._img_gen_script and os.getenv("DISABLE_RIG3_CACHE") is None:
+                    self._PrewarmImgGenCache(lines, filename, rel_file)
                 stream = _ListStream(lines)
             else:
-                stream = f
+                stream = filestream
+                filename = "<internal stream>"
+
             state = _State(stream, filename, rel_file)
             self._ParseStream(state)
             result = state.Close()
         except IOError:
-            if f and f != filestream:
-                f.close()
             self._log.Exception("Read-error for %s" % filestream)
         return result
 
@@ -326,9 +330,9 @@ class IzuParser(object):
         try:
             if isinstance(filename, RelPath):
                 filename = filename.abs_path
-            f = codecs.open(filename, mode="rU", buffering=1,
-                            encoding=encoding, errors="xmlcharrefreplace")
-            line = f.readline() + f.readline()
+            f = open(filename, "rU")
+            raw = f.readline() + f.readline()
+            line = self._DecodeBytes(raw, encoding, filename)
             if isinstance(line, unicode):
                 # Internally we only process ISO-8859-1 and replace
                 # unknown entities by their XML hexa encoding
