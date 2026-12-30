@@ -27,6 +27,7 @@ __author__ = "ralfoide at gmail com"
 
 import codecs
 import fnmatch
+import hashlib
 import os
 import re
 import subprocess
@@ -1012,35 +1013,92 @@ class IzuParser(object):
                 "RIG_BASE":    rig_base                 or ""
               }
 
-        p = self._SubprocessPopen( [ script,
-                                     env["ABS_DIR"],
-                                     env["REL_FILE"],
-                                     env["IMG_NAME"],
-                                     env["IS_LINK"],
-                                     env["OPT_SIZE"],
-                                     env["OPT_TITLE"],
-                                     env["OPT_CAPTION"],
-                                     env["RIG_BASE"],
-                                   ],
-                             executable=None,
-                             stdin=None,
-                             stdout=subprocess.PIPE,
-                             stderr=None,
-                             shell=False,
-                             cwd=None,
-                             env=env,
-                             universal_newlines=True)
+        # Sharded plain-file cache for img-gen output (no DB needed: btrfs already uses
+        # a B-tree for directories and inlines small <=2KB files directly in metadata leaves).
+        # Stored under /var/tmp/rig3-img-gen-cache so it rides along with /var/tmp/rig3*
+        # laptop syncs without adding 50k files to production blogimg rsyncs.
+        cache_file = None
+        output = None
+        if abs_dir != "@test@" and os.getenv("DISABLE_RIG3_CACHE") is None:
+            cache_dir = os.getenv("RIG3_IMGGEN_CACHE_DIR", "/var/tmp/rig3-img-gen-cache")
+            src_img = os.path.join(abs_dir, filename)
+            try:
+                src_mtime = int(os.path.getmtime(src_img))
+            except OSError:
+                src_mtime = None
+            if src_mtime is not None:
+                if not hasattr(self, "_blockpictures_mtime"):
+                    bp_mtime = 0
+                    for bp in (os.path.join(os.path.dirname(script), "blockpictures"),
+                               os.path.expanduser("~/.rig3/blockpictures")):
+                        try:
+                            bp_mtime = max(bp_mtime, int(os.path.getmtime(bp)))
+                        except OSError:
+                            pass
+                    self._blockpictures_mtime = bp_mtime
+                if self._blockpictures_mtime > src_mtime:
+                    src_mtime = self._blockpictures_mtime
 
-        output = p.communicate()[0]
-        ret = -1
-        if output:
-            ret = p.wait()
-        if ret != 0:
-            self._log.Error("Image Gen Script failed. Ret=%d, Args=%s", ret, repr(env))
-            if abs_dir != "@test@":
-                # Don't do a sys.exit during unit-tests :-)
-                sys.exit(2)
-            return None
+                key_str = "\0".join([env["REL_FILE"], env["IMG_NAME"], env["IS_LINK"],
+                                      env["OPT_SIZE"], env["OPT_TITLE"], env["OPT_CAPTION"],
+                                      env["RIG_BASE"]])
+                h = hashlib.sha1(key_str).hexdigest()
+                cache_file = os.path.join(cache_dir, h[0:2], h + ".rigimg")
+                try:
+                    if int(os.path.getmtime(cache_file)) >= src_mtime:
+                        f = open(cache_file, "r")
+                        try:
+                            output = f.read()
+                        finally:
+                            f.close()
+                except OSError:
+                    output = None
+
+        if not output:
+            p = self._SubprocessPopen( [ script,
+                                         env["ABS_DIR"],
+                                         env["REL_FILE"],
+                                         env["IMG_NAME"],
+                                         env["IS_LINK"],
+                                         env["OPT_SIZE"],
+                                         env["OPT_TITLE"],
+                                         env["OPT_CAPTION"],
+                                         env["RIG_BASE"],
+                                       ],
+                                 executable=None,
+                                 stdin=None,
+                                 stdout=subprocess.PIPE,
+                                 stderr=None,
+                                 shell=False,
+                                 cwd=None,
+                                 env=env,
+                                 universal_newlines=True)
+
+            output = p.communicate()[0]
+            ret = -1
+            if output:
+                ret = p.wait()
+            if ret != 0:
+                self._log.Error("Image Gen Script failed. Ret=%d, Args=%s", ret, repr(env))
+                if abs_dir != "@test@":
+                    # Don't do a sys.exit during unit-tests :-)
+                    sys.exit(2)
+                return None
+
+            if cache_file and output:
+                try:
+                    cdir = os.path.dirname(cache_file)
+                    if not os.path.exists(cdir):
+                        os.makedirs(cdir, 0777)
+                    tmp_file = "%s.%d.tmp" % (cache_file, os.getpid())
+                    f = open(tmp_file, "w")
+                    try:
+                        f.write(output)
+                    finally:
+                        f.close()
+                    os.rename(tmp_file, cache_file)
+                except OSError:
+                    pass
 
         result = output
         if output.find("<a href") == -1 and output.find("<img ") == -1:
