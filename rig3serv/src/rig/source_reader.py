@@ -313,9 +313,8 @@ class SourceBlogReader(SourceReaderBase):
         Throws OSError with e.errno==errno.ENOENT (2) when the directory
         does not exists.
         """
-        c = os.path.getctime(dir)
-        m = os.path.getmtime(dir)
-        return max(c, m)
+        # Use whole-second mtime only (not ctime, which rsync cannot preserve on Linux)
+        return int(os.path.getmtime(dir))
 
     def _FileTimeStamp(self, file):
         """
@@ -325,9 +324,8 @@ class SourceBlogReader(SourceReaderBase):
         Throws OSError with e.errno==errno.ENOENT (2) when the file
         does not exists.
         """
-        c = os.path.getctime(file)
-        m = os.path.getmtime(file)
-        return max(c, m)
+        # Use whole-second mtime only (not ctime, which rsync cannot preserve on Linux)
+        return int(os.path.getmtime(file))
 
 
 
@@ -439,10 +437,10 @@ class SourceDirReader(SourceReaderBase):
         Throws OSError with e.errno==errno.ENOENT (2) when the directory
         does not exists.
         """
-        c = os.path.getctime(dir)
-        m = os.path.getmtime(dir)
+        # Use whole-second mtime only (not ctime, which rsync cannot preserve on Linux)
+        m = int(os.path.getmtime(dir))
         t = PathTimestamp(dir)
-        return max(c, m, t)
+        return max(m, t)
 
 
 #------------------------
@@ -517,9 +515,8 @@ class SourceFileReader(SourceReaderBase):
         Throws OSError with e.errno==errno.ENOENT (2) when the file
         does not exists.
         """
-        c = os.path.getctime(file)
-        m = os.path.getmtime(file)
-        return max(c, m)
+        # Use whole-second mtime only (not ctime, which rsync cannot preserve on Linux)
+        return int(os.path.getmtime(file))
 
 
 #------------------------

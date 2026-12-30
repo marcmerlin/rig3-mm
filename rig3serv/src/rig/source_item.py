@@ -147,12 +147,14 @@ class SourceDir(SourceItem):
 
     def RigHash(self, md=None):
         """
-        Computes a hash that depends on the real path of the directory
-        and its inner file list (like ContentHash) but *also* depends on
-        the items date, source settings and categories.
+        Computes a hash that depends on the relative path of the directory
+        and its inner file list, plus the item's date, source settings and categories.
         """
         md = super(SourceDir, self).RigHash(md)
-        md = self.ContentHash(md)
+        # Hash rel_curr (not realpath) so symlink differences across laptops share cache keys
+        md = self.UpdateHash(md, self.rel_dir.rel_curr)
+        for f in self.all_files:
+            md = self.UpdateHash(md, f)
         return md
 
     def ContentHash(self, md=None):
@@ -204,12 +206,12 @@ class SourceFile(SourceItem):
 
     def RigHash(self, md=None):
         """
-        Computes a hash that depends on the real path of the file (like
-        ContentHash) but *also* depends on the items date, source settings
-        and categories.
+        Computes a hash that depends on the relative path of the file,
+        plus the item's date, source settings and categories.
         """
         md = super(SourceFile, self).RigHash(md)
-        md = self.ContentHash(md)
+        # Hash rel_curr (not realpath) so symlink differences across laptops share cache keys
+        md = self.UpdateHash(md, self.rel_file.rel_curr)
         return md
 
     def ContentHash(self, md=None):
