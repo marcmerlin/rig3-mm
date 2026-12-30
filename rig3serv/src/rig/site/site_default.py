@@ -406,15 +406,10 @@ class SiteDefault(SiteBase):
             is_first_page = True
 
             for j in relevant_items:
-                # SiteItem.content_gen is a lambda that generates the content
-                content = j.content_gen(SiteDefault._TEMPLATE_HTML_ENTRY, keywords)
-		if base_filename == "links":
-		    # Play a trick where we feed the direct permalink as the only link to display
-		    # in the case of generating the magic index only page.
-		    entry = ContentEntry(content, j.title, j.date, j.permalink_direct)
-		else:
-		    entry = ContentEntry(content, j.title, j.date, j.permalink, j.permalink_direct)
-                all_entries.append(entry)
+                if base_filename == "links":
+                    # links.html only displays TOC links, never post bodies
+                    all_entries.append(ContentEntry("", j.title, j.date, j.permalink_direct))
+                    continue
 
                 entry_month = self._GetMonth(j.date)
 
@@ -423,8 +418,15 @@ class SiteDefault(SiteBase):
                                      or (len(entries) < num_item_page)
 
                 if is_first_page:
+                    # SiteItem.content_gen is a lambda that generates the content
+                    content = j.content_gen(SiteDefault._TEMPLATE_HTML_ENTRY, keywords)
+                    entry = ContentEntry(content, j.title, j.date, j.permalink, j.permalink_direct)
+                    all_entries.append(entry)
                     entries.append(entry)
                     older_date = (older_date is None) and j.date or max(older_date, j.date)
+                else:
+                    # TOC only uses title/date/permalink, never entry.content
+                    all_entries.append(ContentEntry("", j.title, j.date, j.permalink, j.permalink_direct))
 
 	# This is a special page that only contains links to posts
 	if base_filename == "links":
@@ -732,38 +734,41 @@ class SiteDefault(SiteBase):
         pages = []
         all_entries = []
 
+        min_month = self._min_generate_date.strftime("%Y-%m")
+        self._log.Info("[%s] Will write monthly pages >= %s",
+            self._site_settings.public_name, min_month)
+
         for p in month_pages:
             filename = p.url
             month_key = p.date
+            will_write = cmp(p.date.strftime("%Y-%m"), min_month) != -1
 
             entries = []
             older_date = None
             for j in by_months[month_key]:
-                # SiteItem.content_gen is a lambda that generates the content
-                content = j.content_gen(SiteDefault._TEMPLATE_HTML_ENTRY, keywords)
+                # Only render post bodies for months that will actually be written;
+                # skipped months only need title/date/permalink for all_entries TOC.
+                content = will_write and j.content_gen(SiteDefault._TEMPLATE_HTML_ENTRY, keywords) or ""
                 entry = ContentEntry(content, j.title, j.date, j.permalink, j.permalink_direct)
-                entries.append(entry)
+                if will_write:
+                    entries.append(entry)
                 all_entries.append(entry)
                 older_date = (older_date is None) and j.date or max(older_date, j.date)
-            pages.append((p, filename, entries, older_date))
+            if will_write:
+                pages.append((p, filename, entries, older_date))
+            else:
+                self._log.Debug("[%s] Not writing %s, %s older than %s",
+                    self._site_settings.public_name,
+                    filename, p.date.strftime("%Y-%m"), min_month)
 
         keywords["all_entries"] = all_entries
 
-        self._log.Info("[%s] Will write monthly pages >= %s",
-            self._site_settings.public_name, str(self._min_generate_date.strftime("%Y-%m")))
         for page in pages:
             p = page[0]
             filename = page[1]
             keywords["entries"] = page[2]
             keywords["last_content_ts"] = page[3]
             keywords["title"] = title + " - " + p.date.strftime("%B %Y")
-
-            isnew = cmp(p.date.strftime("%Y-%m"), self._min_generate_date.strftime("%Y-%m"))
-            if (isnew == -1):
-                self._log.Debug("[%s] Not writing %s, %s older than %s",
-                    self._site_settings.public_name,
-                    filename, p.date.strftime("%Y-%m"), self._min_generate_date.strftime("%Y-%m"))
-                continue
 
             content = self._FillTemplate(SiteDefault._TEMPLATE_HTML_MONTH, **keywords)
             self._WriteFile(content, self._site_settings.dest_dir, os.path.join(base_path, filename))
