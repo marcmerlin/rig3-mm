@@ -340,7 +340,7 @@ class SiteDefault(SiteBase):
             # we want only the specified category
             use_categories = [ curr_category ]
         # this avoids having snow match japansnow2024
-        excluded_categories = set(self._site_settings.cat_exclude.split(','))
+        excluded_categories = set((self._site_settings.cat_exclude or "").split(','))
         # this allows showing all posts for a trip category, but be careful, it may only work
         # with the "/links.html" postfix.
         if curr_category in excluded_categories: 
@@ -1424,7 +1424,11 @@ class SiteDefault(SiteBase):
         name = leafname
         # Do not mangle accents
         #print "--------------- Got name      %s" % (str(name))
-        name = name.decode('utf-8') if isinstance(name, str) else name
+        if isinstance(name, str):
+            try:
+                name = name.decode('utf-8')
+            except UnicodeDecodeError:
+                name = name.decode('iso-8859-1')
 
         # Direct translation: replace é with e, etc.
         for accent_char, ascii_char in ACCENT_MAP.items():

@@ -273,11 +273,19 @@ class TagInsert(Tag):
             # munge links for public blog
             result = re.sub('../../">All', '/perso/blog/">All', result)
 
-            hash = md5.new(result).hexdigest()
+            if isinstance(result, str):
+                try:
+                    result_utf8 = result.decode("utf-8").encode("utf-8")
+                except UnicodeDecodeError:
+                    result_utf8 = result.decode("iso-8859-1").encode("utf-8")
+            else:
+                result_utf8 = result.encode("utf-8")
+
+            hash = md5.new(result_utf8).hexdigest()
             insert_fn = "include/%s" % hash
             if not os.path.exists(insert_fn):
-                f=open(insert_fn, "w")
-                f.write(result)
+                f = open(insert_fn, "w")
+                f.write(result_utf8)
                 f.close()
             return "<!--#include virtual='/rigmedia/%s'-->\n" % insert_fn
         return ""
