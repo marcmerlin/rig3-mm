@@ -239,7 +239,7 @@ class SiteDefault(SiteBase):
                                 relevant_items.append(i)
                                 break
 
-                cat_hash_key = self._cache.GetKey([ relevant_items ])
+                cat_hash_key = self._cache.GetKey([ c, relevant_items ])
                 if self._hash_store.Contains(cat_hash_key):
                     if self._force:
                         self._log.Info("[%s] No new content found for %s, forcing generation" %
