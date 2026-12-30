@@ -29,9 +29,11 @@ import codecs
 import fnmatch
 import hashlib
 import os
+import Queue
 import re
 import subprocess
 import sys
+import threading
 import urllib
 from datetime import datetime
 from StringIO import StringIO
@@ -178,6 +180,24 @@ class _State(object):
 
 
 #------------------------
+class _ListStream(object):
+    """Minimal readline()-compatible wrapper over a pre-read list of lines."""
+    def __init__(self, lines):
+        self._lines = lines
+        self._idx = 0
+
+    def readline(self):
+        if self._idx < len(self._lines):
+            line = self._lines[self._idx]
+            self._idx += 1
+            return line
+        return ""
+
+    def close(self):
+        pass
+
+
+#------------------------
 class IzuParser(object):
     """
     Izumi parser.
@@ -256,7 +276,16 @@ class IzuParser(object):
                 f = filestream
                 filename = "<internal stream>"
 
-            state = _State(f, filename, rel_file)
+            if (f != filestream and self._img_gen_script and
+                    os.getenv("DISABLE_RIG3_CACHE") is None):
+                lines = f.readlines()
+                f.close()
+                f = None
+                self._PrewarmImgGenCache(lines, filename, rel_file)
+                stream = _ListStream(lines)
+            else:
+                stream = f
+            state = _State(stream, filename, rel_file)
             self._ParseStream(state)
             result = state.Close()
         except IOError:
@@ -989,20 +1018,21 @@ class IzuParser(object):
         else:
             return result
 
-    def _ExternalGenRigUrl(self, rel_file, abs_dir, filename, title, is_link, size, caption):
-        """
-        Calls external script.
-        Returns None if there is no external script.
-        Returns False if script is dies with ret != 0, in which case we just die painfully
-        anyway.
-        Otherwise returns the replacement string to use for the image.
-        """
+    def _GetBlockpicturesMtime(self, script):
+        if not hasattr(self, "_blockpictures_mtime"):
+            bp_mtime = 0
+            for bp in (os.path.join(os.path.dirname(script), "blockpictures"),
+                       os.path.expanduser("~/.rig3/blockpictures")):
+                try:
+                    bp_mtime = max(bp_mtime, int(os.path.getmtime(bp)))
+                except OSError:
+                    pass
+            self._blockpictures_mtime = bp_mtime
+        return self._blockpictures_mtime
+
+    def _BuildImgGenCacheLookup(self, rel_file, abs_dir, filename, title, is_link, size, caption):
         script = self._img_gen_script
-        if not script:
-            return None
-
         rig_base = self._rig_base
-
         env = { "ABS_DIR":     abs_dir,
                 "REL_FILE":    rel_file and rel_file.rel_curr or "",
                 "IMG_NAME":    filename,
@@ -1027,17 +1057,9 @@ class IzuParser(object):
             except OSError:
                 src_mtime = None
             if src_mtime is not None:
-                if not hasattr(self, "_blockpictures_mtime"):
-                    bp_mtime = 0
-                    for bp in (os.path.join(os.path.dirname(script), "blockpictures"),
-                               os.path.expanduser("~/.rig3/blockpictures")):
-                        try:
-                            bp_mtime = max(bp_mtime, int(os.path.getmtime(bp)))
-                        except OSError:
-                            pass
-                    self._blockpictures_mtime = bp_mtime
-                if self._blockpictures_mtime > src_mtime:
-                    src_mtime = self._blockpictures_mtime
+                bp_mtime = self._GetBlockpicturesMtime(script)
+                if bp_mtime > src_mtime:
+                    src_mtime = bp_mtime
 
                 key_str = "\0".join([env["REL_FILE"], env["IMG_NAME"], env["IS_LINK"],
                                       env["OPT_SIZE"], env["OPT_TITLE"], env["OPT_CAPTION"],
@@ -1053,31 +1075,147 @@ class IzuParser(object):
                             f.close()
                 except OSError:
                     output = None
+        return env, cache_file, output
+
+    def _WriteImgGenCache(self, cache_file, output):
+        if not (cache_file and output):
+            return
+        try:
+            cdir = os.path.dirname(cache_file)
+            if not os.path.exists(cdir):
+                try:
+                    os.makedirs(cdir, 0777)
+                except OSError:
+                    pass
+            tmp_file = "%s.%d.%d.tmp" % (cache_file, os.getpid(), threading.current_thread().ident)
+            f = open(tmp_file, "w")
+            try:
+                f.write(output)
+            finally:
+                f.close()
+            os.rename(tmp_file, cache_file)
+        except OSError:
+            pass
+
+    def _RunImgGenSubprocess(self, script, env):
+        p = self._SubprocessPopen( [ script,
+                                     env["ABS_DIR"],
+                                     env["REL_FILE"],
+                                     env["IMG_NAME"],
+                                     env["IS_LINK"],
+                                     env["OPT_SIZE"],
+                                     env["OPT_TITLE"],
+                                     env["OPT_CAPTION"],
+                                     env["RIG_BASE"],
+                                   ],
+                             executable=None,
+                             stdin=None,
+                             stdout=subprocess.PIPE,
+                             stderr=None,
+                             shell=False,
+                             cwd=None,
+                             env=env,
+                             universal_newlines=True)
+        output = p.communicate()[0]
+        ret = -1
+        if output:
+            ret = p.wait()
+        return ret, output
+
+    def _PrewarmImgGenCache(self, lines, filename, rel_file):
+        """
+        Pre-warms /var/tmp/rig3-img-gen-cache in parallel across CPU cores for all
+        uncached [rigimg] tags in a file before the single-threaded parse loop runs.
+        """
+        script = self._img_gen_script
+        if not script or not filename or filename.startswith("<"):
+            return
+        try:
+            jobs = int(os.getenv("RIG3_IMGGEN_JOBS", "8"))
+        except ValueError:
+            jobs = 8
+        if jobs <= 1:
+            return
+
+        abs_dir = rel_file and rel_file.dirname().abs_path or os.path.dirname(filename)
+        if abs_dir == "@test@":
+            return
+
+        # Pre-populate shared mtime on main thread before spawning workers
+        self._GetBlockpicturesMtime(script)
+
+        uncached = []
+        seen = set()
+        for raw_line in lines:
+            if "rigimg" not in raw_line:
+                continue
+            line = raw_line.encode("iso-8859-1", "xmlcharrefreplace") if isinstance(raw_line, unicode) else raw_line
+            line = line.strip("\r\n")
+            for m in self._RE_RIGIMGLINK.finditer(line):
+                title, is_link, size, image_glob, caption = m.group(1), m.group(2), m.group(3), m.group(4), m.group(5)
+                if not image_glob:
+                    continue
+                choice = self._GlobGlob(abs_dir, image_glob)
+                if not choice:
+                    continue
+                img_rel_file = rel_file and rel_file.dirname().join(choice) or None
+                # Match _FormatBoldItalicHtmlEmpty &-escaping so keys match the main parse pass
+                if title:
+                    title = re.sub(r"&(?!#(?:\d+|x[0-9a-fA-F]+);)", "&amp;", title)
+                if caption:
+                    caption = re.sub(r"&(?!#(?:\d+|x[0-9a-fA-F]+);)", "&amp;", caption)
+                env, cache_file, output = self._BuildImgGenCacheLookup(
+                    img_rel_file, abs_dir, choice, title, is_link, size, caption)
+                if cache_file and not output and cache_file not in seen:
+                    seen.add(cache_file)
+                    uncached.append((env, cache_file))
+
+        if len(uncached) <= 1:
+            return
+
+        q = Queue.Queue()
+        for item in uncached:
+            q.put(item)
+
+        def _worker():
+            while True:
+                try:
+                    env, cache_file = q.get_nowait()
+                except Queue.Empty:
+                    return
+                try:
+                    ret, output = self._RunImgGenSubprocess(script, env)
+                    if ret == 0 and output:
+                        self._WriteImgGenCache(cache_file, output)
+                finally:
+                    q.task_done()
+
+        threads = []
+        for _ in xrange(min(jobs, len(uncached))):
+            t = threading.Thread(target=_worker)
+            t.daemon = True
+            t.start()
+            threads.append(t)
+        for t in threads:
+            t.join()
+
+    def _ExternalGenRigUrl(self, rel_file, abs_dir, filename, title, is_link, size, caption):
+        """
+        Calls external script.
+        Returns None if there is no external script.
+        Returns False if script is dies with ret != 0, in which case we just die painfully
+        anyway.
+        Otherwise returns the replacement string to use for the image.
+        """
+        script = self._img_gen_script
+        if not script:
+            return None
+
+        env, cache_file, output = self._BuildImgGenCacheLookup(
+            rel_file, abs_dir, filename, title, is_link, size, caption)
 
         if not output:
-            p = self._SubprocessPopen( [ script,
-                                         env["ABS_DIR"],
-                                         env["REL_FILE"],
-                                         env["IMG_NAME"],
-                                         env["IS_LINK"],
-                                         env["OPT_SIZE"],
-                                         env["OPT_TITLE"],
-                                         env["OPT_CAPTION"],
-                                         env["RIG_BASE"],
-                                       ],
-                                 executable=None,
-                                 stdin=None,
-                                 stdout=subprocess.PIPE,
-                                 stderr=None,
-                                 shell=False,
-                                 cwd=None,
-                                 env=env,
-                                 universal_newlines=True)
-
-            output = p.communicate()[0]
-            ret = -1
-            if output:
-                ret = p.wait()
+            ret, output = self._RunImgGenSubprocess(script, env)
             if ret != 0:
                 self._log.Error("Image Gen Script failed. Ret=%d, Args=%s", ret, repr(env))
                 if abs_dir != "@test@":
@@ -1085,20 +1223,7 @@ class IzuParser(object):
                     sys.exit(2)
                 return None
 
-            if cache_file and output:
-                try:
-                    cdir = os.path.dirname(cache_file)
-                    if not os.path.exists(cdir):
-                        os.makedirs(cdir, 0777)
-                    tmp_file = "%s.%d.tmp" % (cache_file, os.getpid())
-                    f = open(tmp_file, "w")
-                    try:
-                        f.write(output)
-                    finally:
-                        f.close()
-                    os.rename(tmp_file, cache_file)
-                except OSError:
-                    pass
+            self._WriteImgGenCache(cache_file, output)
 
         result = output
         if output.find("<a href") == -1 and output.find("<img ") == -1:
