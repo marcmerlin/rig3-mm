@@ -1262,7 +1262,13 @@ class IzuParser(object):
             if not segment or segment == "." or segment == "..":
                 continue
 
-            for d in os.listdir(dir):
+            listdir_cache = getattr(self, "_listdir_cache", None)
+            if listdir_cache is None:
+                listdir_cache = self._listdir_cache = {}
+            entries = listdir_cache.get(dir)
+            if entries is None:
+                entries = listdir_cache[dir] = os.listdir(dir)
+            for d in entries:
                 leaf = os.path.basename(d)
                 if fnmatch.fnmatch(leaf, segment):
 
