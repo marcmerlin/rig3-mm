@@ -27,6 +27,7 @@ import sha
 import cPickle
 
 from rig import stats
+from rig.hashable import Hashable
 
 #------------------------
 class Cache(object):
@@ -251,6 +252,8 @@ class Cache(object):
             # Transforms the unicode string into a python string representation
             # of the unicode string, thus removing encodings.
             md.update(obj.encode("unicode_escape"))
+        elif isinstance(obj, Hashable):
+            obj.RigHash(md)
         else:
             try:
                 r = repr(obj)
