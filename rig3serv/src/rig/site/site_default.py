@@ -1104,9 +1104,12 @@ class SiteDefault(SiteBase):
         _cache_key = [ _template, _keywords["_cache_key"] ]
         if _extra_keywords:
             _key_temp_dict = _extra_keywords.copy()
-            # invalidate some timestamps that changes at every run
-            _key_temp_dict["last_gen_ts"] = None
-            _key_temp_dict["last_content_iso"] = None
+            # Strip volatile/page-level keys unused by entry templates so new months
+            # or category/config changes don't bust all 2.2 Content cache entries.
+            for _k in ("last_gen_ts", "last_content_iso", "month_pages",
+                       "all_categories", "toc_categories", "all_entries", "entries",
+                       "cat_exclude", "index_exclude", "reverse_categories"):
+                _key_temp_dict.pop(_k, None)
             _cache_key.append(_key_temp_dict)
 
         _content = self._cache.Compute(

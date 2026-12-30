@@ -61,7 +61,7 @@ class Cache(object):
         self._count_miss = 0
         self._count_write = 0
         self._count_reused = 0
-        self._do_reuse = False
+        self._do_reuse = True
         if not cache_dir:
             raise ValueError("Missing cache dir parameter for Cache")
 
