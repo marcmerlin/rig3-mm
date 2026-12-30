@@ -629,7 +629,8 @@ class IzuParser(object):
         Returns the formatted line.
         """
         # disable HTML as early as possible: only & < >
-        line = line.replace("&", "&amp;")
+        # Preserve numeric XML/HTML entities (e.g. &#8212;, &#128512;) produced by xmlcharrefreplace
+        line = re.sub(r"&(?!#(?:\d+|x[0-9a-fA-F]+);)", "&amp;", line)
         line = line.replace(">", "&gt;")
         line = line.replace("<", "&lt;")
 

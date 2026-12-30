@@ -92,6 +92,16 @@ class TagRaw(Tag):
         return result
 
 
+_RE_RAW_AMP = re.compile(r"&(?!#(?:\d+|x[0-9a-fA-F]+);)")
+
+
+def _EscapeHtmlPreserveEntities(s):
+    s = _RE_RAW_AMP.sub("&amp;", s)
+    s = s.replace("<", "&lt;")
+    s = s.replace(">", "&gt;")
+    return s
+
+
 #------------------------
 class TagHtml(Tag):
     """
@@ -107,7 +117,7 @@ class TagHtml(Tag):
             result = eval(tag_node.Parameters(), dict(context))
             if not isinstance(result, (str, unicode)):
                 result = str(result)
-            return cgi.escape(result)
+            return _EscapeHtmlPreserveEntities(result)
         except Exception, e:
             raise e.__class__("%s\nTag: %s\nContext: %s" % (e, tag_node, context))
 
@@ -130,7 +140,7 @@ class TagXml(Tag):
             result = eval(tag_node.Parameters(), dict(context))
             if not isinstance(result, (str, unicode)):
                 result = str(result)
-            return cgi.escape(result)
+            return _EscapeHtmlPreserveEntities(result)
         except Exception, e:
             raise e.__class__("%s\nTag: %s\nContext: %s" % (e, tag_node, context))
         return result
