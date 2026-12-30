@@ -795,12 +795,46 @@ class SiteDefault(SiteBase):
         may_have_images, all_files, izu_file, html_file, title, rel_dir = \
                                             self._GenItem_GetFiles(source_item)
 
+        # Pre-filter by cat_filter using line 1-2 tags before parsing/rendering or running img-gen
+        pre_encoding = source_item.source_settings.encoding or self._site_settings.encoding
+        first_tags = None
+        if izu_file and html_file != "@content":
+            first_tags = IzuParser(self._log, None, None).ParseFileFirstLine(izu_file, pre_encoding)
+        elif html_file == "@content":
+            first_tags = source_item.tags
+        elif html_file:
+            first_tags = IzuParser(self._log, None, None).ParseFileFirstLine(html_file, pre_encoding)
+        if first_tags and first_tags.get("cat"):
+            first_cats = first_tags["cat"].keys()
+            if not self._site_settings.cat_filter.Matches(first_cats):
+                self._log.Debug(">>>> Pre-skip %s (cat no match: %s)", title, str(first_cats))
+                return None
+
         # TODO keep 2 keyword dicts: the main site_settings which does NOT
         # need to be hashed for the cache (cache gets cleared on settings)
         # and a 2nd keyword local for here. Pre-Hash the 2nd then merge
         # then in the 2-gen methods hash the _extra_keywords separately
         keywords = self._site_settings.AsDict()
         keywords.update(source_item.source_settings.AsDict())
+
+        # Only hash settings that actually affect izu/html rendering (not cat_exclude, index_exclude, etc.)
+        _RENDER_KEYS = ("rig_base", "img_gen_script", "encoding", "dest_dir",
+                        "youtube_html", "youtube_sx", "youtube_sy",
+                        "rig_thumb_url", "rig_img_url", "rig_album_url",
+                        "rig_img_size", "base_url")
+        cache_keywords = dict((k, keywords.get(k)) for k in _RENDER_KEYS)
+        if html_file == "@content":
+            item_key = source_item
+        elif hasattr(source_item, "rel_dir") and source_item.rel_dir:
+            item_key = source_item.rel_dir
+        else:
+            item_key = source_item.rel_file
+        section_cache_key = [ item_key,
+                              may_have_images,
+                              izu_file,
+                              html_file,
+                              rel_dir,
+                              cache_keywords ]
 
         section_args = [ source_item,
                          may_have_images,
@@ -810,7 +844,7 @@ class SiteDefault(SiteBase):
                          keywords ]
 
         sections, tags = self._cache.Compute(
-                 section_args,
+                 section_cache_key,
                  lambda: self._GenItem_GetSections(*section_args),
                  stat_prefix="1.1 Izu",
                  use_cache=self._enable_cache)
@@ -1543,8 +1577,9 @@ class SiteDefault(SiteBase):
         # Marc MM (TODO FIXME): disable cache clearing, it takes too long if it triggers and don't hvae
         # time for it.
         if not f:
-            self._log.Info("[%s] WOULD Clear Cache",
-                           self._site_settings.public_name)
+            self._log.Info("[%s] Cache coherency key changed (settings/templates/version); "
+                           "NOT clearing cache automatically. Manually delete %s if a full rebuild is needed.",
+                           self._site_settings.public_name, self._site_settings.cache_dir)
             #self._cache.Clear()
             #self._hash_store.Clear()
             #self._hash_store.Add(hash_key)

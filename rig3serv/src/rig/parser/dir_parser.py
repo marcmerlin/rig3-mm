@@ -43,14 +43,15 @@ def PathTimestamp(path):
         raise ValueError("PathTimestamp: arg is not str or unicode: %s" % type(path))
 
     if os.path.isdir(path):
-        older_ts = os.path.getmtime(path)
+        older_ts = int(os.path.getmtime(path))
         for i in os.listdir(path):
             if not i in [ ".git", ".svn", "_svn", ".cvs" ]:
                 older_ts = max(older_ts, PathTimestamp(os.path.join(path, i)))
         return older_ts
 
     try:
-        return os.path.getmtime(path)
+        # Truncate to whole seconds so rsync across machines doesn't invalidate caches
+        return int(os.path.getmtime(path))
     except OSError:
         return None
 
@@ -77,7 +78,8 @@ class RelPath(Hashable):
             return False
 
     def RigHash(self, md=None):
-        md = self.UpdateHash(md, self.realpath())
+        # Use relative path instead of realpath() so symlink differences across laptops don't bust cache
+        md = self.UpdateHash(md, self.rel_curr)
         md = self.UpdateHash(md, self.Timestamp())
         return md
 
