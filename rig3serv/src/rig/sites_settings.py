@@ -27,8 +27,7 @@ import ConfigParser
 from rig.settings_base import SettingsBase
 from rig.source_item import SourceSettings
 from rig.source_reader import SourceDirReader, SourceFileReader, SourceBlogReader
-#from rig.site_base import DEFAULT_THEME
-DEFAULT_THEME = "magic"
+from rig.site_base import DEFAULT_THEME
 from rig.hashable import Hashable
 
 
