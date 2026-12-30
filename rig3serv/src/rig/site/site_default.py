@@ -47,7 +47,7 @@ from rig.hash_store import HashStore
 
 #------------------------
 class ContentEntry(object):
-    def __init__(self, content, title, date, permalink, permalink_direct=False): # FIXME
+    def __init__(self, content, title, date, permalink, permalink_direct=False):
         self.content = content
         self.title = title
         self.date = date
@@ -207,7 +207,6 @@ class SiteDefault(SiteBase):
                                 all_categories=categories,
                                 items=items,
                                 month_pages=month_pages,
-                                max_num_pages=1,
                                 base_filename="allposts", 
                                 item_page_override=999)
         self._GenerateAtomFeed (path="",
@@ -267,7 +266,6 @@ class SiteDefault(SiteBase):
                                         all_categories=categories,
                                         items=items,
                                         month_pages=month_pages,
-					max_num_pages=1, 
 					base_filename="allposts", 
 					item_page_override=9999)
                 self._GenerateIndexPage(path=[ "cat", c ],
@@ -276,7 +274,6 @@ class SiteDefault(SiteBase):
                                         all_categories=categories,
                                         items=items,
                                         month_pages=month_pages,
-					max_num_pages=1, 
 					base_filename="links")
 		self._GenerateAtomFeed (path=[ "cat", c ],
                                         rel_base="../../",
@@ -297,7 +294,6 @@ class SiteDefault(SiteBase):
     def _GenerateIndexPage(self, path, rel_base,
                                 curr_category, all_categories,
                                 items, month_pages,
-                                max_num_pages=None, 
 				base_filename="index", item_page_override=0):
         """
         Generates most-recent pages with items that match the curr_category.
@@ -343,29 +339,19 @@ class SiteDefault(SiteBase):
         excluded_categories = set((self._site_settings.cat_exclude or "").split(','))
         # this allows showing all posts for a trip category, but be careful, it may only work
         # with the "/links.html" postfix.
-        if curr_category in excluded_categories: 
-            print "********** Got categories %s, changing item_page_override from %d to 50" % (str(curr_category), item_page_override)
-            item_page_override = 50
-        if curr_category == 'bm': 
-            item_page_override = 1
-            print "********** Got category %s, CHANGED item_page_override to %d" % (str(curr_category), item_page_override)
-        if curr_category == 'trips': 
-            item_page_override = 3
-            print "********** Got category %s, CHANGED item_page_override to %d" % (str(curr_category), item_page_override)
-        if curr_category == 'clubbing': 
-            item_page_override = 3
-            print "********** Got category %s, CHANGED item_page_override to %d" % (str(curr_category), item_page_override)
-        if curr_category == 'festivals': 
-            item_page_override = 3
-            print "********** Got category %s, CHANGED item_page_override to %d" % (str(curr_category), item_page_override)
-        if curr_category == 'edc': 
-            item_page_override = 2
-            print "********** Got category %s, CHANGED item_page_override to %d" % (str(curr_category), item_page_override)
-        if curr_category == 'dreamstate': 
-            item_page_override = 2
-            print "********** Got category %s, CHANGED item_page_override to %d" % (str(curr_category), item_page_override)
-        # caller should pass item_page_override, but not working. Force it here
-        if base_filename=="allposts": item_page_override = 9999
+        if not item_page_override:
+            if curr_category in excluded_categories:
+                self._log.Info("Got category %s, changing item_page_override from %d to 50", str(curr_category), item_page_override)
+                item_page_override = 50
+            if curr_category == 'bm':
+                item_page_override = 1
+                self._log.Info("Got category %s, CHANGED item_page_override to %d", str(curr_category), item_page_override)
+            elif curr_category in ('trips', 'clubbing', 'festivals'):
+                item_page_override = 3
+                self._log.Info("Got category %s, CHANGED item_page_override to %d", str(curr_category), item_page_override)
+            elif curr_category in ('edc', 'dreamstate'):
+                item_page_override = 2
+                self._log.Info("Got category %s, CHANGED item_page_override to %d", str(curr_category), item_page_override)
 
         relevant_items = []
         for i in items:
@@ -383,12 +369,12 @@ class SiteDefault(SiteBase):
             # sort by increasing date (thus reverse the name "decreasing date" order)
             relevant_items.sort(lambda x, y: cmp(x.date, y.date))
 
-        print "********** Got category %s, for base_filename %s which set item_page_override to %d" % (str(curr_category), str(base_filename), item_page_override)
+        self._log.Info("Got category %s, for base_filename %s which set item_page_override to %d", str(curr_category), str(base_filename), item_page_override)
         num_item_page = item_page_override or int(self._site_settings.num_item_page)
         assert isinstance(num_item_page, (int, long))
         if num_item_page < 1:
             num_item_page = DEFAULT_ITEMS_PER_PAGE
-        print "********** num_item_page for %s/%s/%s is now %d" % (str(self._site_settings.public_name), str(curr_category), str(base_filename), num_item_page)
+        self._log.Info("num_item_page for %s/%s/%s is now %d", str(self._site_settings.public_name), str(curr_category), str(base_filename), num_item_page)
 
         keywords = self._site_settings.AsDict()
 
@@ -425,9 +411,9 @@ class SiteDefault(SiteBase):
 		if base_filename == "links":
 		    # Play a trick where we feed the direct permalink as the only link to display
 		    # in the case of generating the magic index only page.
-		    entry = ContentEntry(content, j.title, j.date, j.permalink_direct) # FIXME
+		    entry = ContentEntry(content, j.title, j.date, j.permalink_direct)
 		else:
-		    entry = ContentEntry(content, j.title, j.date, j.permalink, j.permalink_direct) # FIXME
+		    entry = ContentEntry(content, j.title, j.date, j.permalink, j.permalink_direct)
                 all_entries.append(entry)
 
                 entry_month = self._GetMonth(j.date)
@@ -526,7 +512,7 @@ class SiteDefault(SiteBase):
             keywords["content"] = content
             # Then generate the <entry> for the post
             content = i.content_gen(SiteDefault._TEMPLATE_ATOM_ENTRY, keywords)
-	    entry = ContentEntry(content, i.title, i.date, i.permalink, i.permalink_direct) # FIXME
+	    entry = ContentEntry(content, i.title, i.date, i.permalink, i.permalink_direct)
             entries.append(entry)
             older_date = (older_date is None) and i.date or max(older_date, i.date)
 
@@ -639,7 +625,7 @@ class SiteDefault(SiteBase):
 	    # html_entry contains raw permalink_url which we want
             content = i.content_gen(SiteDefault._TEMPLATE_HTML_ENTRY, keywords)
 	    # i is SiteItem
-	    entry = ContentEntry(content, i.title, i.date, i.permalink, i.permalink_direct) # FIXME
+	    entry = ContentEntry(content, i.title, i.date, i.permalink, i.permalink_direct)
             keywords["entry"] = entry
             keywords["last_content_ts"] = None
 
@@ -755,7 +741,7 @@ class SiteDefault(SiteBase):
             for j in by_months[month_key]:
                 # SiteItem.content_gen is a lambda that generates the content
                 content = j.content_gen(SiteDefault._TEMPLATE_HTML_ENTRY, keywords)
-                entry = ContentEntry(content, j.title, j.date, j.permalink, j.permalink_direct) # FIXME
+                entry = ContentEntry(content, j.title, j.date, j.permalink, j.permalink_direct)
                 entries.append(entry)
                 all_entries.append(entry)
                 older_date = (older_date is None) and j.date or max(older_date, j.date)
@@ -926,18 +912,15 @@ class SiteDefault(SiteBase):
                     encoding = tags["encoding"]
                 tags, sections = p.RenderFileToHtml(izu_file, encoding)
 
-            # source_item is either a Sourcefile or SourceDir object
-            # This does not work on a sourcefile which doesn't have rel_dir
-            try:
-                date, _ = self._DateAndTitleFromTitle(source_item.rel_dir.basename())
-            except:
-                # I wish I could use this, but it returns a date that isn't the post date
-                # (usually current time).
-                #date = source_item.date
-                # So we brute-force it and regenerate everything:
-                date = datetime(1900,1,1, 0,0,0);
-                self._log.Info("%s: couldn't get date on file post, setting to %s" %
-                       ( izu_file, str(date)))
+            # source_item is either a SourceFile or SourceDir object.
+            # Try explicit [izu:date:...] tag, then directory or file basename, before
+            # falling back to 1900-01-01 (which forces full page regeneration).
+            date = tags.get("date")
+            if not date:
+                if hasattr(source_item, "rel_dir") and source_item.rel_dir:
+                    date, _ = self._DateAndTitleFromTitle(source_item.rel_dir.basename())
+                elif hasattr(source_item, "rel_file") and source_item.rel_file:
+                    date, _ = self._DateAndTitleFromTitle(source_item.rel_file.basename())
             if not date:
                 # Force outputting of all files since we don't have a date.
                 date = datetime(1900,1,1, 0,0,0);
@@ -1026,7 +1009,7 @@ class SiteDefault(SiteBase):
         keywords["anchorlink_name"] = anchorlink_name
         # the last segment of the permalink
         permalink_url = self._SinglePermalink(date, title)
-        keywords["permalink_url"] = permalink_url # FIXME
+        keywords["permalink_url"] = permalink_url
         keywords["rel_permalink_url"] = permalink_url
         keywords["abs_permalink_url"] = permalink_url
         keywords["_cache_key"] = self._cache.GetKey(keywords)
@@ -1238,7 +1221,7 @@ class SiteDefault(SiteBase):
                     links.append(self._GetRigLink(keywords, source_dir, entry["top_name"], -1))
             series.append(links)
 
-	else:
+        elif num_images:
             # There are some images but none is considered good enough for the
             # auto-preview. Just generate a link on the album.
             #
@@ -1489,6 +1472,7 @@ class SiteDefault(SiteBase):
 
         if m:
             ti = (m.group("rest") or "")
+            # Default H:M:S changed from 0:0:0 to 1:1:1 (rationale lost)
             try:
                 dt = datetime(int(m.group("year" ) or 0),
                               int(m.group("month") or 1),

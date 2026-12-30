@@ -124,7 +124,7 @@ class IncludeExclude(Hashable):
         cat_include = {}
         if words:
             # split on whitespace or comma
-            # categories are case insensitive
+            # Case-sensitive so "None" in reverse_categories matches str(None) for the main index
             #words = _CAT_FILTER_SEP.split(words.lower())
             words = _CAT_FILTER_SEP.split(words)
         if not words:

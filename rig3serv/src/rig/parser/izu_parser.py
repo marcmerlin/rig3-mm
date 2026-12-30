@@ -879,8 +879,8 @@ class IzuParser(object):
 
     _RE_LINK_NAMED_IMG   = re.compile(r'(?<!\[)\[([^\|\[\]]+)\|((?:https?://|/)[^\] "<>]+\.(?:gif|jpe?g|png|svg))\]')
     _RE_LINK_UNNAMED_IMG = re.compile(r'(?<!\[)\[((?:https?://|/)[^\]" <>]+\.(?:gif|jpe?g|png|svg))\]')
-    _RE_LINK_NAMED_URL   = re.compile(r'(?<!\[)\[([^\|\[\]]+)\|((?:https?://|ftp://|#|/)[^ <>]+?)\]')
-    _RE_LINK_UNNAMED_URL = re.compile(r'(?<!\[)\[((?:https?://|ftp://|#)[^ <>]+?)\]')
+    _RE_LINK_NAMED_URL   = re.compile(r'(?<!\[)\[([^\|\[\]]+)\|((?:https?://|ftp://|#|/)[^ "<>]+?)\]')
+    _RE_LINK_UNNAMED_URL = re.compile(r'(?<!\[)\[((?:https?://|ftp://|#)[^ "<>]+?)\]')
     _RE_LINK_UNFORMATTED = re.compile(r'(^|[^\[]\]|[^"\[\]\|>])((?:https?://|ftp://)[^ "<>]+)($|[^"\]])')
     _RE_RIGLINK = re.compile(r'(?<!\[)\[([^\|\[\]]+)\|riglink:([^"<>]+?)\]')
     _RE_IZU_POST_LINK = re.compile(r'(?<!\[)\[([^\|\[\]]+)\|(/[^ #:\[\]\|]+)?#s:([0-9]{8})(?::([^\|\[\]]+))?\]')
@@ -919,7 +919,7 @@ class IzuParser(object):
         return line
 
     # groups:                     . first     1 title               2 islink.  3 size       4 img glob .    5 caption
-    _RE_RIGIMGLINK = re.compile(r'(?<!\[)\[(?:([^\|\[\]]+)\|)?rigimg(link)?:(?:([^:\]]*?):)?([^"<>|]+?)(?:\|([^"<>\]]+?))?\]')
+    _RE_RIGIMGLINK = re.compile(r'(?<!\[)\[(?:([^\|\[\]]+)\|)?rigimg(link)?:(?:([^:\]]*?):)?([^"<>|]+?)(?:\|([^<>\]]+?))?\]')
 
     def _ReplRigLink(self, state, title, image_glob):
         """
@@ -1007,8 +1007,8 @@ class IzuParser(object):
                 "IMG_NAME":    filename,
                 "IS_LINK":     is_link and "1"          or "0",
                 "OPT_SIZE":    size    and str(size)    or "",
-                "OPT_TITLE":   title   and str(title)   or "",
-                "OPT_CAPTION": caption and str(caption) or "",
+                "OPT_TITLE":   title   and str(title).replace('"', '&quot;')   or "",
+                "OPT_CAPTION": caption and str(caption).replace('"', '&quot;') or "",
                 "RIG_BASE":    rig_base                 or ""
               }
 
@@ -1053,6 +1053,7 @@ class IzuParser(object):
         if caption and output.find("<tt>") == -1:
             result += "<br/><tt>%(caption)s</tt>"
 
+        # Disabled: img-gen returns complete HTML containing %2F URL escapes which break Python's % operator.
 #        result %= { "output": output,
 #                    "title": title,
 #                    "caption": caption }
@@ -1164,6 +1165,9 @@ class IzuParser(object):
             if cat:
                 #print '>>>> Cats '+cat+'\n'
                 cats[cat] = True
+                # ncars, ndining, nflying, ntrips generate hidden /perso/n<cat>/ pages
+                # (excluded from category index) containing all public indexable posts from
+                # <cat> plus posts tagged only with n<cat>.
                 if cat in ('cars', 'dining', 'flying', 'trips'):
                     cats['n'+cat] = True
                     #print '>++> ' + 'n'+cat +'\n'

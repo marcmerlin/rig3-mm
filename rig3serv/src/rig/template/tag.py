@@ -26,7 +26,7 @@ import os
 import re
 import cgi
 import urllib
-import md5
+import hashlib
 
 _RE_FIRST_WORD = re.compile(r"\s*(\w+)\s+(.*)")
 _RE_URL = re.compile(r"(?:(?P<proto>[a-z]+)://(?P<host>[^/#]+))?(?P<path>.*)")
@@ -291,7 +291,7 @@ class TagInsert(Tag):
             else:
                 result_utf8 = result.encode("utf-8")
 
-            hash = md5.new(result_utf8).hexdigest()
+            hash = hashlib.md5(result_utf8).hexdigest()
             insert_fn = "include/%s" % hash
             if not os.path.exists(insert_fn):
                 f = open(insert_fn, "w")
