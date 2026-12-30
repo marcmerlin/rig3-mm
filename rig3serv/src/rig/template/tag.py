@@ -277,7 +277,7 @@ class TagInsert(Tag):
                 raise IOError("Template '%s' not found for [[insert]] tag" % filename)
 
             from rig.template.template import Template
-            template = Template(log, file=template_file)
+            template = Template.FromFile(log, template_file)
             result = template.Generate(context)
 
             # munge links for public blog

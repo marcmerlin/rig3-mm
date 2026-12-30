@@ -32,6 +32,8 @@ from rig.template.tag import *
 CONTEXT_FILENAME = "__template_filename__"
 CONTEXT_DIRS     = "__template_dirs__"
 
+_FILE_TEMPLATE_CACHE = {}
+
 #------------------------
 class _TagEnd(Tag):
     """
@@ -58,6 +60,25 @@ class Template(object):
         self._filters = {}
         self.__InitTags()
         self.__InitFileSource(file, source)
+
+    @classmethod
+    def FromFile(cls, log, filename):
+        """
+        Returns a cached parsed Template for filename (re-parsing if mtime changed).
+        Template AST nodes are immutable during Generate(), so reusing parsed
+        templates avoids re-reading and re-parsing .html files thousands of times.
+        """
+        try:
+            key = (os.path.abspath(filename), int(os.path.getmtime(filename)))
+        except OSError:
+            return cls(log, file=filename)
+        t = _FILE_TEMPLATE_CACHE.get(key)
+        if t is None:
+            t = cls(log, file=filename)
+            _FILE_TEMPLATE_CACHE[key] = t
+        else:
+            t._log = log
+        return t
 
     def Generate(self, keywords, template_dirs=None):
         """

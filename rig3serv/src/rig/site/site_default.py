@@ -1487,7 +1487,7 @@ class SiteDefault(SiteBase):
         assert "theme" in keywords
         template_file = self._TemplatePath(path=template, **keywords)
         template_dirs = self._TemplateThemeDirs(**keywords)
-        template = Template(self._log, file=template_file)
+        template = Template.FromFile(self._log, template_file)
         result = template.Generate(keywords, template_dirs=template_dirs)
         return result
 
