@@ -4,6 +4,8 @@
 """
 Unit tests for IzuParser
 
+===> IMPORTANT: This file MUST be opened using iso-8859-1 encoding, not UTF-8. <===
+
 Part of Rig3.
 Copyright (C) 2007-2009 ralfoide gmail com
 
@@ -111,6 +113,13 @@ class IzuParserTest(RigTestCase):
         self.assertEquals(
             '<span class="izu">\n[[[3[[[] [[2[[]</span>',
             self._Render("[[[[3[[[[] [[[2[[[]"))
+
+    def testNoEscapeInURLs(self):
+        # ___ (2+) can be present in an URL and should not espaced to be replaced
+        # by n-1 underscores, as it's not a valid pattern.
+        self.assertEquals(
+            '<span class="izu">\n<a href="http://my___url.com">some label</a></span>',
+            self._Render("[some label|http://my___url.com]"))
 
     def testHtmlEscapes(self):
         self.assertEquals(
@@ -398,6 +407,11 @@ class IzuParserTest(RigTestCase):
                                 "cat": { "foo": True, "bar": True, "test": True } },
                                tags)
 
+    def testConvertAccents(self):
+        self.assertEquals(
+              "&ccedil;a, o&ugrave; est le pr&eacute; pr&egrave;s du pr&ecirc;t?",
+              self.m._ConvertAccents("ça, où est le pré près du prêt?"))
+
     def testAutoLink(self):
         self.assertEquals(
             '<span class="izu">\n<a href="http://www.example.code">http://www.example.code</a></span>',
@@ -428,11 +442,6 @@ class IzuParserTest(RigTestCase):
         self.assertEquals(
             '<span class="izu">\n<img alt="My Image" title="My Image" src="http://www.example.code/image.gif"></span>',
             self._Render("[My Image|http://www.example.code/image.gif]"))
-
-    def testConvertAccents(self):
-        self.assertEquals(
-              "&ccedil;a, o&ugrave; est le pr&eacute; pr&egrave;s du pr&ecirc;t?",
-              self.m._ConvertAccents("ça, où est le pré près du prêt?"))
 
     def testRigLink(self):
         self.m = MockIzuParser(self.Log(),
@@ -608,13 +617,17 @@ class IzuParserTest(RigTestCase):
 
         # error code is not 0, so nothing is done
         m.SetPopenValues(42, "blah")
-        self.assertEquals(None, m._ExternalGenRigUrl(
-                  rel_file=None, abs_dir=0, filename=1, title=2, is_link=False, size=4, caption=5))
+        self.assertEquals(
+              None,
+              m._ExternalGenRigUrl(
+                  rel_file=None, abs_dir="@test@", filename=1, title=2, is_link=False, size=4, caption=5))
 
-        # output is empty, so nothing is done
+        # output from script is empty so nothinf is done
         m.SetPopenValues(0, "")
-        self.assertEquals(None, m._ExternalGenRigUrl(
-                  rel_file=None, abs_dir=0, filename=1, title=2, is_link=False, size=4, caption=5))
+        self.assertEquals(
+              None,
+              m._ExternalGenRigUrl(
+                   rel_file=None, abs_dir="@test@", filename=1, title=2, is_link=False, size=4, caption=5))
 
     def testExternalGenRigUrl_url(self):
         m = MockIzuParser(self.Log(),

@@ -4,6 +4,8 @@
 """
 Rig3 module: Parses Izumi files to HTML
 
+===> IMPORTANT: This file MUST be opened using iso-8859-1 encoding, not UTF-8. <===
+
 Part of Rig3.
 Copyright (C) 2007-2009 ralfoide gmail com
 
@@ -23,17 +25,18 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
 __author__ = "ralfoide at gmail com"
 
-import re
-import os
-import sys
+import codecs
 import fnmatch
-import urllib
+import os
+import re
 import subprocess
+import sys
+import urllib
 from datetime import datetime
 from StringIO import StringIO
 
 from rig.parser.utf8_accents import UTF8_ACCENTS_TO_HTML
-from rig.parser.dir_parser import RelPath
+from rig.parser.dir_parser import RelPath, RelFile
 
 _DATE_YMD = re.compile(r"^(?P<year>\d{4})[:/-]?(?P<month>\d{2})[:/-]?(?P<day>\d{2})"
                        r"(?:[ ,:/-]?(?P<hour>\d{2})[:/.-]?(?P<min>\d{2})(?:[:/.-]?(?P<sec>\d{2}))?)?")
@@ -143,7 +146,15 @@ class _State(object):
         """
         line = None
         if self._file:
-            line = self._file.readline()
+            try:
+                line = self._file.readline()
+                if isinstance(line, unicode):
+                    # Internally we only process ISO-8859-1 and replace
+                    # unknown entities by their XML hexa encoding
+                    line = line.encode("iso-8859-1", "xmlcharrefreplace")
+            except UnicodeDecodeError, e:
+                raise Exception("Failed to read line from %s" % self._filename,
+                                "UnicodeDecodeError: " + str(e))
             if not line:
                 self._file = None
                 line = None
@@ -184,10 +195,13 @@ class IzuParser(object):
         self._tag_handlers = { "cat"   : self._CatHandler,
                                "date"  : self._DateHandler }
 
-    def RenderFileToHtml(self, filestream):
+    def RenderFileToHtml(self, filestream, encoding=None):
         """
         Parses the file 'filename' and returns an HTML snippet for it.
         Renders a <div> section, not a full single HTML file.
+
+        Encoding must be the desired text file encoding, e.g. "utf-8"
+        or "iso-8859-1", as supported by the codecs.open() method.
 
         If source is a string or a RelPath/RelFile, it is considered a path to
         be opened as read-only text.
@@ -202,20 +216,44 @@ class IzuParser(object):
             - most are HTML content.
             - the "images" section must be a list of RIG urls.
         """
+        return self.__RenderContent(filestream, encoding)
+
+    def RenderStringToHtml(self, source, encoding=None, rel_file=None):
+        """
+        Renders an Izu string to HTML.
+        This is an utility wrapper that actually calls RenderFileToHtml.
+
+        Rel_file is the originating file, if any, where the string was
+        extracted from. The file itself is not used, only its parent
+        directory is used for rigimg/riglink image glob patterns and such.
+
+        Encoding must be the desired text file encoding, e.g. "utf-8"
+        or "iso-8859-1", as supported by the codecs.open() method.
+        """
+        f = StringIO(source)
+        return self.__RenderContent(f, encoding, rel_file)
+
+    def __RenderContent(self, filestream, encoding=None, rel_file=None):
         f = None
         result = None
         try:
-            rel_file = None
             if isinstance(filestream, (str, unicode)):
-                f = file(filestream, "rU", 1)  # 1=line buffered, universal
+                # open with 1=line buffered, U=universal end-of-lines
+                f = codecs.open(filestream, mode="rU", buffering=1,
+                                encoding=encoding,
+                                errors="xmlcharrefreplace")
                 filename = filestream
+                rel_file = RelFile(os.path.dirname(filestream), os.path.basename(filestream))
             elif isinstance(filestream, RelPath):
                 filename = filestream.abs_path
                 rel_file = filestream
-                f = file(filename, "rU", 1)  # 1=line buffered, universal
+                # open with 1=line buffered, U=universal end-of-lines
+                f = codecs.open(filename, mode="rU", buffering=1,
+                                encoding=encoding,
+                                errors="xmlcharrefreplace")
             else:
                 f = filestream
-                filename = "<unknown stream>"
+                filename = "<internal stream>"
 
             state = _State(f, filename, rel_file)
             self._ParseStream(state)
@@ -226,17 +264,9 @@ class IzuParser(object):
             self._log.Exception("Read-error for %s" % filestream)
         return result
 
-    def RenderStringToHtml(self, source):
-        """
-        Renders an Izu source to HTML.
-        This is an utility wrapper that actually calls RenderFileToHtml.
-        """
-        f = StringIO(source)
-        return self.RenderFileToHtml(f)
-
     def ParseFirstLine(self, source):
         """
-        Parses the *first* line of a string -- the string is actual content,
+        Parses the *first* line of a *string* -- the string is actual content,
         not a filename. It returns any Izu tags found on the line.
 
         This is mostly an utility method to parse izu tags embedded in the
@@ -248,8 +278,37 @@ class IzuParser(object):
         a = source.find("\r")
         if a != -1:
             source = source[:a]
-        tags, sections = self.RenderStringToHtml(source)
+        tags, sections = self.RenderStringToHtml(source) #@UnusedVariable
         return tags
+
+    def ParseFileFirstLine(self, filename, encoding):
+        """
+        Parses the *first* 2 lines of a *file*, using the given optional encoding.
+
+        Note: actually we use 2 lines, as it's entirely possible that the
+        file needs the first line to be different, typically an XHTML file
+        might need to have an <xml> declaration on the first line.
+
+        This is a wrapper to open the file, extract the first line and
+        return the result of ParseFirstLine on it.
+        """
+        f = None
+        try:
+            if isinstance(filename, RelPath):
+                filename = filename.abs_path
+            f = codecs.open(filename, mode="rU", buffering=1,
+                            encoding=encoding, errors="xmlcharrefreplace")
+            line = f.readline() + f.readline()
+            if isinstance(line, unicode):
+                # Internally we only process ISO-8859-1 and replace
+                # unknown entities by their XML hexa encoding
+                line = line.encode("iso-8859-1", "xmlcharrefreplace")
+            # strip \r\n from it
+            line = re.sub("[\r\n]", "", line)
+            return self.ParseFirstLine(line)
+        finally:
+            if f:
+                f.close()
 
     def _ParseStream(self, state):
         is_block = None
@@ -510,21 +569,42 @@ class IzuParser(object):
         to escape normal [ tags and same for double-underscore, double-quotes
         """
         line = self._RE_RMV_ESC_DOUBLE_CHAR.sub(r"\2", line)
+
+        # The double-underscore case must not be escaped from within URLs where
+        # it is valid. We define an URL context is as being a non-special chars
+        # string that contains :// somewhere before the underline, unfortunately
+        # we can't use a non-capturing look-behind expression (?<!...) with a
+        # variable width, so instead we'll use a capturing group and filter
+        # using a lambda.
+        line = self._RE_RMV_ESC_DOUBLE_UNDER.sub(
+                     lambda m: not m.group(1) and m.group(3) or m.group(0), line)
+
         return line
 
-    _RE_RMV_ESC_DOUBLE_CHAR = re.compile(r"([_'=\[])(\1+)")
+    _RE_RMV_ESC_DOUBLE_CHAR = re.compile(r"(['=\[])(\1+)")
+    _RE_RMV_ESC_DOUBLE_UNDER = re.compile(r"(://(?:[^ \"\[\]_]|_[^_])*)?(_)(\2+)")
 
     def _ConvertAccents(self, line):
         """
         Converts accents to HTML encoding entities.
         Returns the formatted line.
         """
+        is_unicode = isinstance(line, unicode)
         for k, v in _ACCENTS_TO_HTML.iteritems():
+            if is_unicode:
+                # If line is of type unicode, k cannot be str, it must
+                # be converted to unicode using the encoding of _ACCENTS_TO_HTML
+                # otherwise the "k in line" will fail with a type error.
+                k = unicode(k, "iso-8859-1")
             if k in line:
                 line = line.replace(k, v)
 
         try:
-            us = line.decode("utf-8")
+            if is_unicode:
+                us = line
+            else:
+                us = unicode(line, "utf-8")
+
             for k, v in UTF8_ACCENTS_TO_HTML.iteritems():
                 if k in us:
                     us = us.replace(k, v)
@@ -781,6 +861,11 @@ class IzuParser(object):
         # rig image: [name|rigimg:size:image_glob]
         line = self._ParseRigImage(state, line, accept_rest=True)
 
+        # izumi post link: [name|/category#s:date:title] or [name|#s:date:title]
+        line = self._RE_IZU_POST_LINK.sub(
+            lambda m: self._ReplIzuPostLink(state, m.group(1), m.group(2), m.group(3), m.group(4)),
+            line)
+
         # unformatted link: http://blah or ftp:// (link cannot contain quotes)
         # and must not be surrounded by quotes
         # and must not be surrounded by brackets
@@ -796,7 +881,23 @@ class IzuParser(object):
     _RE_LINK_NAMED_URL   = re.compile(r'(?<!\[)\[([^\|\[\]]+)\|((?:https?://|ftp://|#|/)[^ <>]+?)\]')
     _RE_LINK_UNNAMED_URL = re.compile(r'(?<!\[)\[((?:https?://|ftp://|#)[^ <>]+?)\]')
     _RE_LINK_UNFORMATTED = re.compile(r'(^|[^\[]\]|[^"\[\]\|>])((?:https?://|ftp://)[^ "<>]+)($|[^"\]])')
-    _RE_RIGLINK = re.compile(r'(?<!\[)\[([^\|\[\]]+)\|riglink:([^ "<>]+?)\]')
+    _RE_RIGLINK = re.compile(r'(?<!\[)\[([^\|\[\]]+)\|riglink:([^"<>]+?)\]')
+    _RE_IZU_POST_LINK = re.compile(r'(?<!\[)\[([^\|\[\]]+)\|(/[^ #:\[\]\|]+)?#s:([0-9]{8})(?::([^\|\[\]]+))?\]')
+
+    def _ReplIzuPostLink(self, state, label, category, date, title):
+        """
+        Generates an izumi blog post link, either within the same category or to
+        another category.
+
+        If category is available, we link to:
+          <album_base_url>/cat/<category>/post_<date>_<title>.html
+        If the category is not available, we need to figure the current one.
+        """
+        return ("<pre> *** "
+                "curr_category=[[[[raw locals().get('curr_category', 'NOT-SET2')]] "
+                "permalink_url=[[[[raw locals().get('permalink_url', 'NOT-SET')]] "
+                "rel_permalink_url=[[[[raw locals().get('rel_permalink_url', 'NOT-SET')]] "
+                "</pre>")
 
     def _ParseRigImage(self, state, line, accept_rest):
         """
@@ -829,7 +930,12 @@ class IzuParser(object):
         result = ""
         filename = state.Filename()
         if filename and image_glob:
-            choice = self._GlobGlob(os.path.dirname(filename), image_glob)
+            rel_file = state.RelFile()
+            if rel_file:
+                abs_dir = rel_file.dirname().abs_path
+            else:
+                abs_dir = os.path.dirname(filename)
+            choice = self._GlobGlob(abs_dir, image_glob)
             if choice:
                 subdir = os.path.dirname(choice)
                 filename = os.path.basename(choice)
@@ -857,10 +963,13 @@ class IzuParser(object):
         result = ""
         filename = state.Filename()
         if filename and image_glob:
-            abs_dir = os.path.dirname(filename)
+            rel_file = state.RelFile()
+            if rel_file:
+                abs_dir = rel_file.dirname().abs_path
+            else:
+                abs_dir = os.path.dirname(filename)
             choice = self._GlobGlob(abs_dir, image_glob)
             if choice:
-                rel_file = state.RelFile()
                 if rel_file:
                     rel_file = rel_file.dirname().join(choice)
                 subdir = os.path.dirname(choice)
@@ -927,7 +1036,10 @@ class IzuParser(object):
             ret = p.wait()
         if ret != 0:
             self._log.Error("Image Gen Script failed. Ret=%d, Args=%s", ret, repr(env))
-            sys.exit(2)
+            if abs_dir != "@test@":
+                # Don't do a sys.exit during unit-tests :-)
+                sys.exit(2)
+            return None
 
         result = output
         if output.find("<a href") == -1 and output.find("<img ") == -1:

@@ -29,10 +29,17 @@ from rig.hashable import Hashable
 class SourceSettings(Hashable):
     """
     Settings attached to a specific source.
+
+    Current settings that can be overridden per source:
+    - rig_base(str): Base URL for rig1 for generating rig1 image links.
+    - encoding(str): Text encoding of Izu/HTML files for the source.
+                     When set, overrides the global settings' encoding
+                     which is Latin-1 (ISO-8859-1) by default.
     """
-    def __init__(self, rig_base=None):
+    def __init__(self, rig_base=None, encoding=None):
         super(SourceSettings, self).__init__()
         self.rig_base = rig_base
+        self.encoding = encoding
 
     def AsDict(self):
         """
@@ -180,7 +187,7 @@ class SourceFile(SourceItem):
     """
     Represents a file item from a SourceFileReader.
 
-    Paremeters:
+    Parameters:
     - date (datetime): Date of the file
     - rel_file (RelFile): absolute+relative source file
     - source_settings (not optional)
@@ -228,10 +235,65 @@ class SourceFile(SourceItem):
         return self.rel_file.rel_curr
 
 
-# TODO:  SourceBlog
-#    - content: the data of the file
-#    - rel_filename: filename of the generated file relative to the site's
-#                    dest_dir.
+#------------------------
+class SourceContent(SourceItem):
+    """
+    Represents a file item from a SourceFileReader.
+
+    Parameters:
+    - date (datetime): Date of the file
+    - rel_file (RelFile): absolute+relative source file
+    - source_settings (not optional)
+    """
+    def __init__(self, date, rel_file, title, content, tags, source_settings):
+        super(SourceContent, self).__init__(date, source_settings)
+        self.rel_file = rel_file
+        self.tags = tags
+        self.title = title
+        self.content = content
+
+    def __eq__(self, rhs):
+        if not super(SourceContent, self).__eq__(rhs):
+            return False
+        return (isinstance(rhs, SourceContent) and
+                    self.tags == rhs.tags  and
+                    self.title == rhs.title and
+                    self.content == rhs.content and
+                    self.rel_file == rhs.rel_file)
+
+    def RigHash(self, md=None):
+        """
+        Computes a hash that depends on the content (like ContentHash)
+        but *also* depends on the source settings and categories.
+        """
+        md = super(SourceContent, self).RigHash(md)
+        md = self.ContentHash(md)
+        return md
+
+    def ContentHash(self, md=None):
+        """
+        Computes a hash that only depends on the content.
+        """
+        md = super(SourceContent, self).ContentHash(md)
+        md = self.UpdateHash(md, self.tags)
+        md = self.UpdateHash(md, self.title)
+        md = self.UpdateHash(md, self.content)
+        md = self.UpdateHash(md, self.rel_file.realpath())
+        return md
+
+    def __repr__(self):
+        return "<%s (%s) %s, %s, %s>" % (self.__class__.__name__,
+                                         self.date,
+                                         self.title,
+                                         self.tags,
+                                         self.source_settings)
+
+    def PrettyRepr(self):
+        """
+        Returns a "pretty representation" of the item as a string,
+        suitable for Log.Info.
+        """
+        return "%s:%s" % (self.date, self.title)
 
 
 

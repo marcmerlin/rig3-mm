@@ -25,19 +25,20 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
 __author__ = "ralfoide at gmail com"
 
-import re
-import os
 import cgi
-import zlib
+import codecs
+import os
+import re
 import time
 import urllib
 import sys
+import zlib
 from datetime import date, datetime
 
 from rig.parser.izu_parser import IzuParser
 from rig.site_base import SiteBase, SiteItem
 from rig.template.template import Template
-from rig.source_item import SourceDir, SourceFile
+from rig.source_item import SourceDir, SourceFile, SourceContent
 from rig.parser.dir_parser import RelPath, PathTimestamp
 from rig.version import Version
 from rig.sites_settings import DEFAULT_ITEMS_PER_PAGE
@@ -55,8 +56,9 @@ class ContentEntry(object):
 
     def __repr__(self):
         #print "----- %s => %s" % (str(self.title), str(self.permalink))
+        content = self.content
         return "<%s: title %s, date %s, link %s, content %s>" % (
-             self.__class__.__name__, self.title, self.date, self.permalink, self.content)
+             self.__class__.__name__, self.title, self.date, self.permalink, content)
 
 #------------------------
 class MonthPageItem(object):
@@ -71,9 +73,6 @@ class MonthPageItem(object):
 class SiteDefault(SiteBase):
     """
     Describes how to generate the content of a site using the "default" theme.
-
-    Right now the "magic" theme is identical to the "default" theme
-    so the implementation is empty. This is expected to change later.
     """
     EXT_IZU = ".izu"
     EXT_HTML = ".html"
@@ -179,7 +178,7 @@ class SiteDefault(SiteBase):
         # Do we have to generate anything at all?
         hash_key = self._cache.GetKey([ categories, items ])
 
-        if self._hash_store.Contains(hash_key):
+        if self._enable_cache and self._hash_store.Contains(hash_key):
             if self._force:
                 self._log.Info("[%s] No new content found, forcing generation",
                                self._site_settings.public_name)
@@ -801,12 +800,14 @@ class SiteDefault(SiteBase):
         If the source item is not suitable (i.e. generates no data),
         the method must return None and the caller must be prepared to ignore it.
 
+        This basically converts a SourceItem into a SiteItem.
+
         Arguments:
         - source_item: An instance of SourceItem.
         """
         self._log.Info(">>>> Before GenItem which renders files before checking category")
         may_have_images, all_files, izu_file, html_file, title, rel_dir = \
-                                            self.__GenItem_GetFiles(source_item)
+                                            self._GenItem_GetFiles(source_item)
 
         # TODO keep 2 keyword dicts: the main site_settings which does NOT
         # need to be hashed for the cache (cache gets cleared on settings)
@@ -824,7 +825,7 @@ class SiteDefault(SiteBase):
 
         sections, tags = self._cache.Compute(
                  section_args,
-                 lambda: self.__GenItem_GetSections(*section_args),
+                 lambda: self._GenItem_GetSections(*section_args),
                  stat_prefix="1.1 Izu",
                  use_cache=self._enable_cache)
 
@@ -849,12 +850,13 @@ class SiteDefault(SiteBase):
                                              cats,
                                              title)
 
-    def __GenItem_GetFiles(self, source_item):
+    def _GenItem_GetFiles(self, source_item):
         may_have_images = False
         all_files = None
         izu_file = None
         html_file = None
         rel_dir = None
+        title = None
 
         if isinstance(source_item, SourceDir):
             rel_dir = source_item.rel_dir
@@ -876,6 +878,14 @@ class SiteDefault(SiteBase):
                 html_file = rel_file
                 title = title[:-1 * len(self.EXT_HTML)]  # remove ext from title
 
+        elif isinstance(source_item, SourceContent):
+            html_file = "@content"
+            title = source_item.title
+            may_have_images = True
+            all_files = []
+            izu_file = source_item.rel_file
+            rel_dir = izu_file.dirname()
+
         else:
             raise NotImplementedError("TODO support %s" % repr(source_item))
 
@@ -883,7 +893,7 @@ class SiteDefault(SiteBase):
 
     # this is called as a lambda inside a cache function, so it's not convenient to
     # process the date updates outside of this method.
-    def __GenItem_GetSections(self,
+    def _GenItem_GetSections(self,
                               source_item,
                               may_have_images,
                               izu_file,
@@ -892,6 +902,11 @@ class SiteDefault(SiteBase):
                               keywords):
         sections = {}
         tags = {}
+
+        if source_item.source_settings.encoding:
+            encoding = source_item.source_settings.encoding
+        else:
+            encoding = self._site_settings.encoding
 
         if izu_file:
             self._log.Info("[%s] GenItem called from GenerateItem Render '%s' to HTML with IzuParser (before knowing cat or date) ",
@@ -902,7 +917,14 @@ class SiteDefault(SiteBase):
             p = IzuParser(self._log,
                               keywords["rig_base"],
                               keywords["img_gen_script"])
-            tags, sections = p.RenderFileToHtml(izu_file)
+            if html_file == "@content":
+                tags = source_item.tags
+                _, sections = p.RenderStringToHtml(source_item.content, encoding, source_item.rel_file)
+            else:
+                tags = p.ParseFileFirstLine(izu_file, encoding)
+                if "encoding" in tags:
+                    encoding = tags["encoding"]
+                tags, sections = p.RenderFileToHtml(izu_file, encoding)
 
             # source_item is either a Sourcefile or SourceDir object
             # This does not work on a sourcefile which doesn't have rel_dir
@@ -951,7 +973,7 @@ class SiteDefault(SiteBase):
                         sections[k] = ""
 
         elif html_file:
-            sections["html"] = self._ReadFile(html_file)
+            sections["html"] = self._ReadFile(html_file, encoding)
             izu_parser = IzuParser(self._log,
                                    keywords["rig_base"],
                                    keywords["img_gen_script"])
@@ -1037,7 +1059,7 @@ class SiteDefault(SiteBase):
                 _keywords["sections"]["images"] = _html_img
 
         if "curr_category" in _keywords:
-            # We need to update some keywords depending the current category
+            # We need to update some keywords depending on the current category
             # being generated.
             curr_category = _keywords["curr_category"]
             permalink_url = _keywords["permalink_url"]
@@ -1297,7 +1319,7 @@ class SiteDefault(SiteBase):
     def _GetRating(self, ascii):
         return self._RATING.get(ascii, self._RATING_DEFAULT)
 
-    def _ReadFile(self, full_path):
+    def _ReadFile(self, full_path, encoding):
         """
         Returns the content of a file as a string.
         Will raise an IOError if the file cannot be read.
@@ -1305,9 +1327,20 @@ class SiteDefault(SiteBase):
         if isinstance(full_path, RelPath):
             full_path = full_path.abs_path
 
-        f = file(full_path)
+        # First line may have some izu tags
+        tags = IzuParser(self._log, None, None).ParseFileFirstLine(full_path, encoding)
+        encoding = tags.get("encoding", encoding)
+
+        f = codecs.open(full_path, mode="rU",
+                        encoding=encoding,
+                        errors="xmlcharrefreplace")
         data = f.read()
         f.close()
+
+        # Internally we only process ISO-8859-1 and replace
+        # unknown entities by their XML hexa encoding
+        data = data.encode("iso-8859-1", "xmlcharrefreplace")
+
         return data
 
     def _WriteFile(self, data, dest_dir, leafname):
@@ -1361,8 +1394,13 @@ class SiteDefault(SiteBase):
             self._log.Info("[%s] Write %s",
                            self._site_settings.public_name,
                            dest_file)
-            f = file(dest_file, mode="wb")
-            f.write(data)
+
+            f = codecs.open(dest_file, mode="wb",
+                            encoding="utf-8",
+                            errors="xmlcharrefreplace")
+            # Internally the data was processed as iso-8859-1, so use that
+            # to decode and re-encode to UTF-8 for output.
+            f.write(data.decode("iso-8859-1"))
             f.close()
         return dest_file
 
@@ -1505,7 +1543,7 @@ class SiteDefault(SiteBase):
             }
         hash_key = self._cache.GetKey(cache_coherency_key)
 
-        f = self._hash_store.Contains(hash_key)
+        f = self._enable_cache and self._hash_store.Contains(hash_key)
 
         if self._debug_cache:
             self._log.Debug("Cache Coherency key [site=%s, found=%s, hash=%s] = %s",

@@ -1,4 +1,4 @@
-[izu:cat:bar,foo,other]
+[izu:cat:bar,foo,other] [izu:encoding:utf-8]
 You can have sections but it's not mandatory. The ''en'' one is the default.
 
 [s:en]
@@ -11,6 +11,14 @@ The rig link won't work, it can only access a picture in the same folder
 when using the directory-based items.
 Rig link: [This is a rig link|riglink:T12896*.jpg]
 
+This file is UTF-8 encoded.
+
+This little accent here causes a __lot__ of trouble because it encodes to 0xE5
+and the encoding behavior is different whether I run this using Windows' WPython
+or cygwin's python (sigh, no kidding):
+   "Ã¥" from
+   "Deepzooming at the top of the Mandelbrot set has already been done, for example in this page from Bengt MÃ¥nsson."
+
 [s:fr]
-Un mot ou deux en francais, avec des accents en ISO 8859-1:
-      ça, où est le pré près du prêt?
+Un mot ou deux en franÃ§ais, avec des accents en UTF-8:
+      Ã§a, oÃ¹ est le prÃ© prÃ¨s du prÃªt?

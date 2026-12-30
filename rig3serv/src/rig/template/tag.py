@@ -83,9 +83,12 @@ class TagRaw(Tag):
     def Generate(self, log, tag_node, context):
         try:
             result = eval(tag_node.Parameters(), dict(context))
-            result = str(result)
+            if not isinstance(result, (str, unicode)):
+                result = str(result)
+            return result
         except Exception, e:
-            raise e.__class__("%s\nTag: %s\nContext: %s" % (e, tag_node, context))
+            raise Exception("%s: %s\nTag: %s\nContext: %s\n" %
+                            (type(e), e, tag_node, context))
         return result
 
 
@@ -102,10 +105,11 @@ class TagHtml(Tag):
     def Generate(self, log, tag_node, context):
         try:
             result = eval(tag_node.Parameters(), dict(context))
-            result = cgi.escape(str(result))
+            if not isinstance(result, (str, unicode)):
+                result = str(result)
+            return cgi.escape(result)
         except Exception, e:
             raise e.__class__("%s\nTag: %s\nContext: %s" % (e, tag_node, context))
-        return result
 
 
 #------------------------
@@ -124,7 +128,9 @@ class TagXml(Tag):
     def Generate(self, log, tag_node, context):
         try:
             result = eval(tag_node.Parameters(), dict(context))
-            result = cgi.escape(str(result))
+            if not isinstance(result, (str, unicode)):
+                result = str(result)
+            return cgi.escape(result)
         except Exception, e:
             raise e.__class__("%s\nTag: %s\nContext: %s" % (e, tag_node, context))
         return result
@@ -143,7 +149,9 @@ class TagUrl(Tag):
     def Generate(self, log, tag_node, context):
         try:
             result = eval(tag_node.Parameters(), dict(context))
-            result = _RE_URL.sub(_UrlEncode, str(result))
+            if not isinstance(result, (str, unicode)):
+                result = str(result)
+            result = _RE_URL.sub(_UrlEncode, result)
         except Exception, e:
             raise e.__class__("%s\nTag: %s\nContext: %s" % (e, tag_node, context))
         return result
@@ -189,7 +197,8 @@ class TagFor(Tag):
         for value in result:
             d = dict(context)  # clone context before udpating it
             d[var] = value
-            s += content.Generate(log, d)
+            u = content.Generate(log, d)
+            s += u
 
         return s
 
@@ -275,7 +284,34 @@ class TagInsert(Tag):
 
 
 #------------------------
-ALL_TAGS = [TagComment, TagFor, TagIf, TagRaw, TagHtml, TagXml, TagUrl, TagInsert]
+class TagEval(Tag):
+    """
+    Tag that represents a template evulation. The expression must
+    evaluate to a string that is the new template to inject and generate
+    in-place in the container template.
+
+    This is similar to [[insert]] except here we directly have the text
+    of the template rather than the filename of the template.
+
+    Template syntax:
+      [[eval python_expression]]
+    """
+    def __init__(self):
+        super(TagEval, self).__init__(tag="eval", has_content=False)
+
+    def Generate(self, log, tag_node, context):
+        source = eval(tag_node.Parameters(), dict(context))
+
+        if not not source:
+            from rig.template.template import Template
+            template = Template(log, source=source)
+            result = template.Generate(context)
+            return result
+        return ""
+
+
+#------------------------
+ALL_TAGS = [TagComment, TagFor, TagIf, TagRaw, TagHtml, TagXml, TagUrl, TagInsert, TagEval]
 
 #------------------------
 # Local Variables:
