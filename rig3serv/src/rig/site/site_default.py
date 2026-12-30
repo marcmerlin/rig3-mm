@@ -130,7 +130,7 @@ class SiteDefault(SiteBase):
         # that was rendered and only generates pages that are newer than that
         # date. If the code does the wrong thing (like not detecting changes to
         # html pages), blow the cache to force a full regeneration.
-        self._min_generate_date = datetime(2999,1,1, 0,0,0);
+        self._min_generate_date = datetime(1900,1,1, 0,0,0) if self._force else datetime(2999,1,1, 0,0,0)
 
         if self._enable_cache:
             self._hash_store.Load()
