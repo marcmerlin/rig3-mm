@@ -34,6 +34,7 @@ import re
 import subprocess
 import sys
 import threading
+import unicodedata
 import urllib
 from datetime import datetime
 from StringIO import StringIO
@@ -83,16 +84,21 @@ _ACCENTS_TO_HTML = {
     "°": "&deg;",
 }
 
-_HEADING_ACCENT_MAP = {
-    u"\u00e9": u"e", u"\u00e8": u"e", u"\u00ea": u"e", u"\u00eb": u"e",
-    u"\u00c9": u"E", u"\u00c8": u"E", u"\u00ca": u"E", u"\u00cb": u"E",
-    u"\u00e0": u"a", u"\u00e2": u"a", u"\u00ee": u"i", u"\u00ef": u"i",
-    u"\u00f4": u"o", u"\u00fb": u"u", u"\u00f9": u"u", u"\u00e7": u"c",
-    u"\u00c0": u"A", u"\u00c2": u"A", u"\u00ce": u"I", u"\u00cf": u"I",
-    u"\u00d4": u"O", u"\u00db": u"U", u"\u00d9": u"U", u"\u00c7": u"C",
-}
 _RE_HTML_TAGS = re.compile(r"<[^>]+>")
 _RE_HTML_ENT = re.compile(r"&(?:#\d+|#x[0-9a-fA-F]+|[A-Za-z]+);")
+
+
+def StripAccentsToAscii(name):
+    """
+    Strips diacritics from UTF-8/ISO-8859-1/unicode text via NFKD normalization
+    and returns a plain ASCII string (shared by permalinks and heading anchors).
+    """
+    if isinstance(name, str):
+        try:
+            name = name.decode("utf-8")
+        except UnicodeDecodeError:
+            name = name.decode("iso-8859-1")
+    return unicodedata.normalize("NFKD", name).encode("ascii", "ignore")
 
 
 def _SlugifyHeading(title):
@@ -103,14 +109,7 @@ def _SlugifyHeading(title):
     """
     name = _RE_HTML_TAGS.sub("", title)
     name = _RE_HTML_ENT.sub("", name)
-    if isinstance(name, str):
-        try:
-            name = name.decode("utf-8")
-        except UnicodeDecodeError:
-            name = name.decode("iso-8859-1")
-    for accent_char, ascii_char in _HEADING_ACCENT_MAP.iteritems():
-        name = name.replace(accent_char, ascii_char)
-    name = name.encode("ascii", "ignore")
+    name = StripAccentsToAscii(name)
     name = re.sub(r"[ /\\-]+", "-", name)
     name = re.sub(r"[^a-zA-Z0-9-]+", "_", name)
     name = name.strip("_-")

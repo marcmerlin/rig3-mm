@@ -35,7 +35,7 @@ import sys
 import zlib
 from datetime import date, datetime
 
-from rig.parser.izu_parser import IzuParser
+from rig.parser.izu_parser import IzuParser, StripAccentsToAscii
 from rig.site_base import SiteBase, SiteItem
 from rig.template.template import Template
 from rig.source_item import SourceDir, SourceFile, SourceContent
@@ -1453,29 +1453,8 @@ class SiteDefault(SiteBase):
         Returns the new file name.
         """
 
-        ACCENT_MAP = {
-            u'é': u'e', u'è': u'e', u'ê': u'e', u'ë': u'e',
-            u'É': u'E', u'È': u'E', u'Ê': u'E', u'Ë': u'E',
-            u'à': u'a', u'â': u'a', u'î': u'i', u'ï': u'i',
-            u'ô': u'o', u'û': u'u', u'ù': u'u', u'ç': u'c',
-        }
-
-        name = leafname
         # Do not mangle accents
-        #print "--------------- Got name      %s" % (str(name))
-        if isinstance(name, str):
-            try:
-                name = name.decode('utf-8')
-            except UnicodeDecodeError:
-                name = name.decode('iso-8859-1')
-
-        # Direct translation: replace é with e, etc.
-        for accent_char, ascii_char in ACCENT_MAP.items():
-            name = name.replace(accent_char, ascii_char)
-
-        # Now that accents are gone, convert to standard ASCII string safely
-        name = name.encode('ascii', 'ignore')
-        #print "--------------- normalized to %s" % (str(name))
+        name = StripAccentsToAscii(leafname)
 
 
         name = re.sub(r"[ /\\-]+", "-", name)
