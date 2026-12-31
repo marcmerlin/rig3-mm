@@ -45,6 +45,18 @@ from rig.sites_settings import DEFAULT_ITEMS_PER_PAGE
 from rig.cache import Cache
 from rig.hash_store import HashStore
 
+_RE_NON_ASCII_ENTITY = re.compile(r"&#(\d+);")
+
+
+def _UnescapeNonAsciiEntities(u):
+    def _repl(m):
+        code = int(m.group(1))
+        if 128 <= code <= 0x10ffff and not (0xd800 <= code <= 0xdfff):
+            return unichr(code)
+        return m.group(0)
+    return _RE_NON_ASCII_ENTITY.sub(_repl, u)
+
+
 #------------------------
 class ContentEntry(object):
     def __init__(self, content, title, date, permalink, permalink_direct=False):
@@ -1422,9 +1434,12 @@ class SiteDefault(SiteBase):
             f = codecs.open(dest_file, mode="wb",
                             encoding="utf-8",
                             errors="xmlcharrefreplace")
-            # Internally the data was processed as iso-8859-1, so use that
-            # to decode and re-encode to UTF-8 for output.
-            f.write(data.decode("iso-8859-1"))
+            # Internally the data was processed as iso-8859-1 (with xmlcharrefreplace
+            # for non-Latin-1 codepoints). Decode to unicode and restore non-ASCII
+            # numeric entities back to native UTF-8 characters (keeping ASCII entities
+            # like &amp;, &lt;, &gt;, &quot; intact).
+            text_u = data.decode("iso-8859-1") if isinstance(data, str) else data
+            f.write(_UnescapeNonAsciiEntities(text_u))
             f.close()
         return dest_file
 

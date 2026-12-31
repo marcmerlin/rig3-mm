@@ -93,6 +93,16 @@ class TagRaw(Tag):
 
 
 _RE_RAW_AMP = re.compile(r"&(?!#(?:\d+|x[0-9a-fA-F]+);)")
+_RE_NON_ASCII_ENTITY = re.compile(r"&#(\d+);")
+
+
+def _UnescapeNonAsciiEntities(u):
+    def _repl(m):
+        code = int(m.group(1))
+        if 128 <= code <= 0x10ffff and not (0xd800 <= code <= 0xdfff):
+            return unichr(code)
+        return m.group(0)
+    return _RE_NON_ASCII_ENTITY.sub(_repl, u)
 
 
 def _EscapeHtmlPreserveEntities(s):
@@ -323,11 +333,12 @@ class TagInsert(Tag):
 
             if isinstance(result, str):
                 try:
-                    result_utf8 = result.decode("utf-8").encode("utf-8")
+                    result_u = result.decode("utf-8")
                 except UnicodeDecodeError:
-                    result_utf8 = result.decode("iso-8859-1").encode("utf-8")
+                    result_u = result.decode("iso-8859-1")
             else:
-                result_utf8 = result.encode("utf-8")
+                result_u = result
+            result_utf8 = _UnescapeNonAsciiEntities(result_u).encode("utf-8")
 
             hash = hashlib.md5(result_utf8).hexdigest()
             insert_fn = "include/%s" % hash

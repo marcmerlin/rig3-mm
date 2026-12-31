@@ -620,9 +620,10 @@ class IzuParser(object):
 
     def _ConvertAccents(self, line):
         """
-        Converts accents to HTML encoding entities.
-        Returns the formatted line.
+        Keep native accented characters instead of converting them to HTML
+        entities (&eacute;, etc.); _WriteFile() outputs native UTF-8 HTML.
         """
+        return line
         is_unicode = isinstance(line, unicode)
         for k, v in _ACCENTS_TO_HTML.iteritems():
             if is_unicode:
