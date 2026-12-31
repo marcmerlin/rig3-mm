@@ -756,6 +756,20 @@ class IzuParserTest(RigTestCase):
                                   abs_dir="some/path", filename="file1", title="title2",
                                   is_link=True, size="size4", caption="caption5"))
 
+    def testSmileys(self):
+        self.assertEquals(
+            '<span class="izu">\nhi &#128578; &#128522; &#128521; &#128540;</span>',
+            self._Render("hi :) :-) ;) ;-)"))
+        self.assertEquals(
+            '<span class="izu">\n(thanks &#128578;) (wink &#128521;)</span>',
+            self._Render("(thanks :)) (wink ;))"))
+        # Must not corrupt HTML entities, code blocks, tags, or prose colons
+        self.assertEquals(
+            '<span class="izu">\n(a &gt;) (a &amp;) (Note:) <code>foo();)</code></span>',
+            self._Render("(a >) (a &) (Note:) ==foo();)=="))
+        self.assertEquals(
+            '<span class="izu">\n<a href="http://example.com/:)">link</a></span>',
+            self._Render("[link|http://example.com/:)]"))
 
 
 #------------------------

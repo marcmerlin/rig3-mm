@@ -628,6 +628,7 @@ class IzuParser(object):
 
         # --- cleanup
         line = self._RemoveEscapes(line)
+        line = self._FormatSmileys(line)
         line = self._ConvertAccents(line)
 
         # --- append to buffer
@@ -691,6 +692,33 @@ class IzuParser(object):
 
     _RE_RMV_ESC_DOUBLE_CHAR = re.compile(r"(['=\[])(\1+)")
     _RE_RMV_ESC_DOUBLE_UNDER = re.compile(r"(://(?:[^ \"\[\]_]|_[^_])*)?(_)(\2+)")
+
+    _SMILEY_MAP = {
+        ":)":  "&#128578;",  # U+1F642 Slightly Smiling Face
+        ":-)": "&#128522;",  # U+1F60A Smiling Face with Smiling Eyes
+        ";)":  "&#128521;",  # U+1F609 Winking Face
+        ";-)": "&#128540;",  # U+1F61C Winking Face with Tongue
+    }
+    _RE_SMILEY_SKIP = re.compile(
+        r"(?is)(<(?:code|pre|script|style)\b[^>]*>.*?</(?:code|pre|script|style)>|<[^>]+>)"
+    )
+    _RE_SMILEY = re.compile(r"(?<![\w:;/])(:-?\)|;-?\))(?!\w)")
+
+    def _FormatSmileys(self, line):
+        """
+        Replaces :) :-) ;) ;-) with 4 distinct Unicode smileys (as numeric HTML
+        entities, which _WriteFile() writes out as native UTF-8 characters),
+        skipping HTML tags, code/pre/script/style blocks, and entities like &gt;).
+        """
+        if ":)" not in line and ";)" not in line and ":-)" not in line and ";-)" not in line:
+            return line
+        parts = self._RE_SMILEY_SKIP.split(line)
+        for i in xrange(0, len(parts), 2):
+            if parts[i]:
+                parts[i] = self._RE_SMILEY.sub(
+                    lambda m: self._SMILEY_MAP[m.group(1)], parts[i]
+                )
+        return "".join(parts)
 
     def _ConvertAccents(self, line):
         """
