@@ -809,7 +809,7 @@ class SiteDefault(SiteBase):
         Arguments:
         - source_item: An instance of SourceItem.
         """
-        self._log.Info(">>>> Before GenItem which renders files before checking category")
+        self._log.Debug(">>>> Before GenItem which renders files before checking category")
         may_have_images, all_files, izu_file, html_file, title, rel_dir = \
                                             self._GenItem_GetFiles(source_item)
 
