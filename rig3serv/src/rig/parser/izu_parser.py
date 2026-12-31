@@ -83,6 +83,40 @@ _ACCENTS_TO_HTML = {
     "°": "&deg;",
 }
 
+_HEADING_ACCENT_MAP = {
+    u"\u00e9": u"e", u"\u00e8": u"e", u"\u00ea": u"e", u"\u00eb": u"e",
+    u"\u00c9": u"E", u"\u00c8": u"E", u"\u00ca": u"E", u"\u00cb": u"E",
+    u"\u00e0": u"a", u"\u00e2": u"a", u"\u00ee": u"i", u"\u00ef": u"i",
+    u"\u00f4": u"o", u"\u00fb": u"u", u"\u00f9": u"u", u"\u00e7": u"c",
+    u"\u00c0": u"A", u"\u00c2": u"A", u"\u00ce": u"I", u"\u00cf": u"I",
+    u"\u00d4": u"O", u"\u00db": u"U", u"\u00d9": u"U", u"\u00c7": u"C",
+}
+_RE_HTML_TAGS = re.compile(r"<[^>]+>")
+_RE_HTML_ENT = re.compile(r"&(?:#\d+|#x[0-9a-fA-F]+|[A-Za-z]+);")
+
+
+def _SlugifyHeading(title):
+    """
+    Converts a heading title into a URL-safe anchor slug matching
+    SiteDefault._SimpleFileName (accent transliteration, spaces/slashes -> -,
+    non-alphanums -> _).
+    """
+    name = _RE_HTML_TAGS.sub("", title)
+    name = _RE_HTML_ENT.sub("", name)
+    if isinstance(name, str):
+        try:
+            name = name.decode("utf-8")
+        except UnicodeDecodeError:
+            name = name.decode("iso-8859-1")
+    for accent_char, ascii_char in _HEADING_ACCENT_MAP.iteritems():
+        name = name.replace(accent_char, ascii_char)
+    name = name.encode("ascii", "ignore")
+    name = re.sub(r"[ /\\-]+", "-", name)
+    name = re.sub(r"[^a-zA-Z0-9-]+", "_", name)
+    name = name.strip("_-")
+    return name or "section"
+
+
 #------------------------
 class _State(object):
     def __init__(self, _file, filename, rel_file):
@@ -94,6 +128,8 @@ class _State(object):
         self._section_needs_paragraph = {}
         self._curr_section = None
         self._curr_formatter = None
+        self._headings = {}
+        self._heading_slugs = {}
 
     def Filename(self):
         return self._filename
@@ -165,6 +201,34 @@ class _State(object):
                 line = line.strip("\r\n")
         return line
 
+    def AddHeading(self, section, level, title):
+        base_slug = _SlugifyHeading(title)
+        used = self._heading_slugs.setdefault(section, {})
+        count = used.get(base_slug, 0) + 1
+        used[base_slug] = count
+        slug = base_slug if count == 1 else "%s_%d" % (base_slug, count)
+        self._headings.setdefault(section, []).append((level, slug, title))
+        return slug
+
+    def _BuildHeadingToc(self, headings):
+        min_level = min(h[0] for h in headings)
+        out = ['<ul class="izu-toc">']
+        curr_depth = 0
+        for level, slug, title in headings:
+            depth = level - min_level
+            while curr_depth < depth:
+                out.append("<ul>")
+                curr_depth += 1
+            while curr_depth > depth:
+                out.append("</ul>")
+                curr_depth -= 1
+            out.append('<li><a href="#%s">%s</a></li>' % (slug, title))
+        while curr_depth > 0:
+            out.append("</ul>")
+            curr_depth -= 1
+        out.append("</ul>")
+        return "\n".join(out) + "\n"
+
     def Close(self):
         """
         Ends usage of the State and returns a tuple that will be returned by
@@ -172,9 +236,19 @@ class _State(object):
 
         Returns tuple(dict: tags, dict: sections)
         """
-        # Wrap existing non-empty HTML sessions in the appropriate div
+        # Insert auto-generated heading TOC before the first [h1]-[h5] heading in each section
         for k, v in self._sections.iteritems():
             if v and isinstance(v, (str, unicode)):
+                headings = self._headings.get(k)
+                if headings:
+                    toc = self._BuildHeadingToc(headings)
+                    first_level, first_slug, _ = headings[0]
+                    marker = '<a name="%s"></a><a href="#%s"><h%d>' % (first_slug, first_slug, first_level)
+                    idx = v.find(marker)
+                    if idx != -1:
+                        v = v[:idx] + toc + v[idx:]
+                    else:
+                        v = toc + v
                 self._sections[k] = '<span class="izu">%s</span>' % v
         return self._tags, self._sections
 
@@ -551,6 +625,7 @@ class IzuParser(object):
         line = self._FormatLinks(state, line)
         line = self._FormatLists(state, line)
 	line = self._FormatHtml(line)
+        line = self._FormatHeadings(state, line)
 
         # --- cleanup
         line = self._RemoveEscapes(line)
@@ -657,6 +732,23 @@ class IzuParser(object):
 
 	line = re.sub(r'\[html:(.+?)\]', r"<\1>", line)
         return line
+
+    _RE_TAG_HEADING = re.compile(r"(?<!\[)\[h([1-5])\](.*?)\[/h\1\]")
+
+    def _FormatHeadings(self, state, line):
+        """
+        Formats [h1]...[/h1] through [h5]...[/h5] into anchored clickable headings
+        and records them in state for automatic nested TOC insertion.
+        """
+        if "[h" not in line:
+            return line
+        curr_section = state.CurrSection()
+        def _repl(m):
+            level = int(m.group(1))
+            title = m.group(2)
+            slug = state.AddHeading(curr_section, level, title)
+            return '<a name="%s"></a><a href="#%s"><h%d>%s</h%d></a>' % (slug, slug, level, title, level)
+        return self._RE_TAG_HEADING.sub(_repl, line)
 
     def _FormatBoldItalicHtmlEmpty(self, line):
         """
