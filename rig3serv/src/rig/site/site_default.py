@@ -1187,22 +1187,12 @@ class SiteDefault(SiteBase):
                     entry["top_rating"] = rating
                     entry["top_name"] = filename
                 entry["files"].append(filename)
-                entry["ts"].append(PathTimestamp(os.path.join(source_dir.realpath(),
-                                                              filename)))
 
         nums = (num_excellent, num_good, num_images, num_normal)
 
-        cache_key = [ source_dir,
-                      all_files,
-                      images,
-                      keywords.get("_cache_key", None) ]
-
-        c = self._cache.Compute(
-                    key=cache_key,
-                    lambda_expr=lambda : self.__GenImage_CreateHtml(source_dir, nums, images, keywords),
-                    stat_prefix="2.1 Images",
-                    use_cache=self._enable_cache)
-        return c
+        # Direct call: __GenImage_CreateHtml takes ~0.01ms/item (0.05s total), whereas
+        # hashing RelDir + disk cache lookup took ~80s.
+        return self.__GenImage_CreateHtml(source_dir, nums, images, keywords)
 
     def __GenImage_CreateHtml(self, source_dir, nums, images, keywords):
         # TODO: the heuristics below are lousy. Works for me, and even that
