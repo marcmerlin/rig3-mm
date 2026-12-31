@@ -29,6 +29,9 @@ from rig.hashable import Hashable
 _EXCLUDE = ".rig3-exclude"
 
 #------------------------
+_PATH_TIMESTAMP_CACHE = {}
+
+
 def PathTimestamp(path):
     if isinstance(path, list):
         older_ts = 0
@@ -42,16 +45,23 @@ def PathTimestamp(path):
     if not isinstance(path, (str, unicode)):
         raise ValueError("PathTimestamp: arg is not str or unicode: %s" % type(path))
 
+    cached = _PATH_TIMESTAMP_CACHE.get(path)
+    if cached is not None:
+        return cached
+
     if os.path.isdir(path):
         older_ts = int(os.path.getmtime(path))
         for i in os.listdir(path):
             if not i in [ ".git", ".svn", "_svn", ".cvs" ]:
                 older_ts = max(older_ts, PathTimestamp(os.path.join(path, i)))
+        _PATH_TIMESTAMP_CACHE[path] = older_ts
         return older_ts
 
     try:
         # Truncate to whole seconds so rsync across machines doesn't invalidate caches
-        return int(os.path.getmtime(path))
+        ts = int(os.path.getmtime(path))
+        _PATH_TIMESTAMP_CACHE[path] = ts
+        return ts
     except OSError:
         return None
 
