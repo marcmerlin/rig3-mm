@@ -143,7 +143,7 @@ class SiteDefault(SiteBase):
         # date. If the code does the wrong thing (like not detecting changes to
         # html pages), blow the cache to force a full regeneration.
         self._min_generate_date = datetime(1900,1,1, 0,0,0) if self._force else datetime(2999,1,1, 0,0,0)
-        self._template_ts = PathTimestamp(self._TemplateThemeDirs(theme=site_settings.theme))
+        self._template_ts = self._TemplateFilesTimestamp(site_settings.theme)
 
         if self._enable_cache:
             self._hash_store.Load()
@@ -1544,6 +1544,23 @@ class SiteDefault(SiteBase):
         month and the day set to 1.
         """
         return date(_date.year, _date.month, 1)
+
+    def _TemplateFilesTimestamp(self, theme):
+        """
+        Returns the max whole-second mtime of .html/.xml template files only
+        (ignoring media/ assets like .gif/.jpg/.css which _CopyMedia handles
+        and which may be hardlinked to rigmedia/).
+        """
+        max_ts = 0
+        for d in self._TemplateThemeDirs(theme=theme):
+            if not os.path.isdir(d):
+                continue
+            for fn in os.listdir(d):
+                if fn.endswith((".html", ".xml")):
+                    ts = PathTimestamp(os.path.join(d, fn))
+                    if ts and ts > max_ts:
+                        max_ts = ts
+        return max_ts
 
     def _ClearCache(self, site_settings):
         """
