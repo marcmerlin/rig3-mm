@@ -231,6 +231,38 @@ class TagIf(Tag):
         return ""
 
 
+_TAG_INSERT_CACHE = {}
+
+
+def _TagInsertCacheKey(template_file, context):
+    base = os.path.basename(template_file)
+    try:
+        mtime = int(os.path.getmtime(template_file))
+    except OSError:
+        return None
+    if base == "html_header.html":
+        all_cats = context.get("all_categories")
+        return (template_file, mtime,
+                context.get("public_name"),
+                context.get("curr_category"),
+                context.get("rel_base_url"),
+                context.get("header_img_url"),
+                context.get("header_img_height"),
+                context.get("cat_exclude"),
+                tuple(all_cats) if all_cats is not None else None,
+                repr(context.get("toc_categories")))
+    elif base == "html_toc.html":
+        all_entries = context.get("all_entries") or []
+        return (template_file, mtime,
+                context.get("curr_category"),
+                tuple((e.permalink, getattr(e, "permalink_direct", None), e.title, e.date) for e in all_entries))
+    elif base == "html_month_list.html":
+        month_pages = context.get("month_pages") or []
+        return (template_file, mtime,
+                tuple((m.url, m.date) for m in month_pages))
+    return None
+
+
 #------------------------
 class TagInsert(Tag):
     """
@@ -276,6 +308,12 @@ class TagInsert(Tag):
             if not template_file:
                 raise IOError("Template '%s' not found for [[insert]] tag" % filename)
 
+            cache_key = _TagInsertCacheKey(template_file, context)
+            if cache_key is not None:
+                cached = _TAG_INSERT_CACHE.get(cache_key)
+                if cached is not None:
+                    return cached
+
             from rig.template.template import Template
             template = Template.FromFile(log, template_file)
             result = template.Generate(context)
@@ -297,7 +335,10 @@ class TagInsert(Tag):
                 f = open(insert_fn, "w")
                 f.write(result_utf8)
                 f.close()
-            return "<!--#include virtual='/rigmedia/%s'-->\n" % insert_fn
+            ssi = "<!--#include virtual='/rigmedia/%s'-->\n" % insert_fn
+            if cache_key is not None:
+                _TAG_INSERT_CACHE[cache_key] = ssi
+            return ssi
         return ""
 
 
